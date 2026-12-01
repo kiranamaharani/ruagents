@@ -1,0 +1,224 @@
+import { useMemo } from 'react';
+import { useApp } from '../ctx';
+import { Avatar, Blob, CameraBuddy, Icon, Sparkles } from '../components/Art';
+import { Check, Empty, Ring } from '../components/ui';
+import TaskCard from '../components/TaskCard';
+import { KIND_BG, KIND_LABEL, assigned, brandLook, initials, isOverdue, sortTasks, weekQuota } from '../lib/derive';
+import { hm, relDay, tsDate, tsHM } from '../lib/date';
+import type { Task } from '../lib/types';
+
+export function todayList(tasks: Task[], day: string) {
+  return tasks.filter((t) => t.date === day || (t.status !== 'done' && t.date < day && t.due_date >= day));
+}
+
+export default function Home() {
+  const app = useApp();
+  const { me, other, tasks, brands, reminders, messages, profiles, isOwner, day, open, toggleDone, toggleReminder, ackMessage, updateTask } = app;
+  const now = new Date();
+
+  const scope = useMemo(() => (isOwner ? tasks : tasks.filter((t) => assigned(t, me!.id))), [tasks, isOwner, me]);
+  const today = todayList(scope, day).sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || hm(a.due_time).localeCompare(hm(b.due_time)));
+  const done = today.filter((t) => t.status === 'done').length;
+  const pct = today.length ? Math.round((done / today.length) * 100) : 0;
+  const overdue = scope.filter((t) => isOverdue(t, day)).sort(sortTasks);
+
+  const remToday = (pid: string) => reminders.filter((r) => r.person_id === pid && tsDate(r.remind_at) === day).sort((a, b) => a.remind_at.localeCompare(b.remind_at));
+  const myRem = remToday(me!.id);
+  const nextRem = (pid: string) => remToday(pid).find((r) => !r.done && new Date(r.remind_at).getTime() >= now.getTime() - 15 * 60000);
+  const myNext = nextRem(me!.id);
+  const shoots = (pid: string) => remToday(pid).filter((r) => r.kind === 'shooting').length;
+  const taskOf = (id: string) => tasks.find((t) => t.id === id);
+
+  const inbox = messages.filter((m) => m.to_id === me!.id && !m.acked_at && new Date(m.send_at) <= now).sort((a, b) => b.send_at.localeCompare(a.send_at));
+
+  const partner = other ? (() => {
+    const ts = todayList(tasks.filter((t) => assigned(t, other.id)), day);
+    const d = ts.filter((t) => t.status === 'done').length;
+    const nx = nextRem(other.id);
+    return { ts, d, nx, shoots: shoots(other.id) };
+  })() : null;
+
+  const inboxCards = inbox.map((m) => {
+    const from = profiles.find((p) => p.id === m.from_id);
+    return (
+      <div key={m.id} className="row" style={{ alignItems: 'flex-start', padding: 12, borderRadius: 20, background: from?.avatar === 'kira' ? 'var(--soft)' : 'var(--lime-soft)' }}>
+        <Avatar who={from?.avatar} size={36} />
+        <div className="grow">
+          <div className="small b8">Reminder dari {from?.name} · {tsHM(m.send_at)}</div>
+          <div style={{ fontWeight: 600, marginTop: 2 }}>{m.body}</div>
+        </div>
+        <button className="btn btn-ink btn-sm" onClick={() => ackMessage(m.id)}>Siap!</button>
+      </div>
+    );
+  });
+
+  const nextBlock = myNext && (
+    <div className="row" style={{ marginTop: 14, background: 'var(--bg)', borderRadius: 20, padding: 12 }}>
+      <div className="grow">
+        <span className="pill" style={{ background: 'var(--ink)', color: 'var(--lime)' }}>NEXT · {Math.max(0, Math.round((new Date(myNext.remind_at).getTime() - now.getTime()) / 60000))} MNT LAGI</span>
+        <div className="fd" style={{ fontSize: 18, marginTop: 4 }}>{KIND_LABEL[myNext.kind]} · {tsHM(myNext.remind_at)}</div>
+        <div className="small b8 muted ell">{taskOf(myNext.task_id)?.title}</div>
+      </div>
+      <button className="btn btn-ink" onClick={() => toggleReminder(myNext)}>Siap!</button>
+    </div>
+  );
+
+  const hero = isOwner || !myRem.length ? (
+    <div style={{ position: 'relative', background: isOwner ? 'var(--mauve)' : 'var(--lime)', borderRadius: 28, padding: 18, overflow: 'hidden' }}>
+      <Blob size={70} style={{ position: 'absolute', left: -14, bottom: -22, opacity: 0.9 }} />
+      <Sparkles style={{ position: 'absolute', top: 10, right: 10 }} color={isOwner ? '#FCFBFB' : '#3E2F59'} />
+      <div className="row" style={{ position: 'relative' }}>
+        <div className="grow" style={{ paddingBottom: 18 }}>
+          <div className="fd" style={{ fontSize: 21, lineHeight: 1.15 }}>{today.length === 0 ? 'Hari ini kosong, santai dulu!' : pct >= 100 ? `Semua beres, ${me!.name}!` : pct >= 40 ? `Kamu lagi on fire, ${me!.name}!` : `Yuk mulai, ${me!.name}!`}</div>
+          <div className="b8" style={{ marginTop: 6 }}>{done} dari {today.length} {isOwner ? 'konten' : 'tugas'} beres hari ini</div>
+        </div>
+        <Ring pct={pct} size={92} stroke={11} color="#3E2F59" track={isOwner ? '#F3E4EE' : '#EEF9CC'}>
+          <span className="fd" style={{ fontSize: 22, fontWeight: 700 }}>{pct}%</span>
+        </Ring>
+      </div>
+      {!isOwner && nextBlock}
+    </div>
+  ) : (
+    <div style={{ position: 'relative', background: 'var(--lime)', borderRadius: 28, padding: 18, overflow: 'hidden' }}>
+      <CameraBuddy style={{ position: 'absolute', right: 8, top: 10 }} />
+      <div className="small b8" style={{ letterSpacing: '.04em' }}>ON CAMERA HARI INI</div>
+      <div className="fd" style={{ fontSize: 24, lineHeight: 1.15, marginTop: 4, maxWidth: 210 }}>{shoots(me!.id)} sesi talent</div>
+      <div className="b8 small" style={{ marginTop: 4 }}>{done}/{today.length} tugas kamu beres</div>
+      {nextBlock}
+    </div>
+  );
+
+  const mini = (
+    <div className="cols3">
+      {[
+        { v: today.length, l: 'Hari ini', bg: '#EDE8F4', fg: 'var(--ink)' },
+        { v: today.length - done, l: 'Sisa', bg: 'var(--lime-soft)', fg: 'var(--ink)' },
+        { v: overdue.length, l: 'Overdue', bg: 'var(--red-soft)', fg: 'var(--red)' }
+      ].map((m) => (
+        <div key={m.l} className="tile" style={{ background: m.bg, color: m.fg }}>
+          <div className="fd" style={{ fontSize: 26, lineHeight: 1 }}>{m.v}</div>
+          <div className="small b8" style={{ marginTop: 6 }}>{m.l}</div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const partnerCard = isOwner && other && partner && (
+    <div className="card row" style={{ gap: 12 }}>
+      <Avatar who={other.avatar} size={52} />
+      <div className="grow">
+        <div className="b8">{other.name} hari ini</div>
+        <div className="small b8 muted">{partner.d}/{partner.ts.length} beres · on camera {partner.shoots}x{partner.nx ? ' · next ' + KIND_LABEL[partner.nx.kind] + ' ' + tsHM(partner.nx.remind_at) : ''}</div>
+        <div style={{ height: 6, borderRadius: 3, background: '#EDE8F4', marginTop: 6, overflow: 'hidden' }}>
+          <div style={{ height: 6, borderRadius: 3, background: 'var(--lime)', width: (partner.ts.length ? Math.round((partner.d / partner.ts.length) * 100) : 0) + '%' }} />
+        </div>
+      </div>
+      <button className="btn btn-lime" onClick={() => open({ kind: 'remind' })}><Icon name="send" size={15} stroke={2.4} />Remind</button>
+    </div>
+  );
+
+  const timeline = myRem.length > 0 && (
+    <section>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h2 className="h2">Timeline talent</h2>
+        <span className="small b8 muted">otomatis</span>
+      </div>
+      <div className="list">
+        {myRem.map((r) => {
+          const t = taskOf(r.task_id);
+          return (
+            <div key={r.id} className="row" style={{ padding: '10px 12px', borderRadius: 20, background: KIND_BG[r.kind], gap: 12 }}>
+              <span className="fd" style={{ width: 46, fontSize: 15 }}>{tsHM(r.remind_at)}</span>
+              <button className="link-btn grow" onClick={() => t && open({ kind: 'detail', id: t.id })}>
+                <div className="b8" style={{ textDecoration: r.done ? 'line-through' : 'none' }}>{KIND_LABEL[r.kind]}</div>
+                <div className="small b8 muted2 ell">{t?.title}</div>
+              </button>
+              <Check on={r.done} onClick={() => toggleReminder(r)} />
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
+  const quota = isOwner && (
+    <section>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h2 className="h2">Kuota minggu ini</h2>
+        <button className="btn btn-ghost btn-sm" style={{ borderRadius: 999 }} onClick={() => open({ kind: 'brands' })}><Icon name="plus" size={13} stroke={2.6} />Kelola brand</button>
+      </div>
+      <div className="cols2">
+        {brands.filter((b) => b.status === 'active').map((b) => {
+          const q = weekQuota(b, tasks, day);
+          return (
+            <div key={b.id} className="tile" style={{ background: b.bg }}>
+              <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}><span className="b8 ell" style={{ fontSize: 13 }}>{b.name}</span><span className="dot" style={{ background: b.ink, width: 9, height: 9 }} /></div>
+              <div className="fd" style={{ fontSize: 24, marginTop: 2 }}>{q.done}<span className="muted2" style={{ fontSize: 13 }}> / {q.label}</span></div>
+              <div style={{ height: 6, borderRadius: 3, background: 'var(--bg)', marginTop: 4, overflow: 'hidden' }}><div style={{ height: 6, borderRadius: 3, background: b.ink, width: q.pct + '%' }} /></div>
+            </div>
+          );
+        })}
+      </div>
+      {brands.filter((b) => b.status === 'active').length === 0 && <Empty>Belum ada brand aktif. Tambah dari “Kelola brand”.</Empty>}
+    </section>
+  );
+
+  const overdueSec = (
+    <section>
+      <div className="row" style={{ marginBottom: 8, gap: 8 }}>
+        <h2 className="h2">Overdue</h2>
+        <span className="pill" style={{ background: 'var(--red-soft)', color: 'var(--red)', fontSize: 12 }}>{overdue.length}</span>
+        <span className="tiny b8 muted" style={{ marginLeft: 'auto' }}>nggak pernah dihapus</span>
+      </div>
+      <div className="list">
+        {overdue.map((t) => {
+          const b = brandLook(brands, t.brand_id);
+          return (
+            <div key={t.id} className="row" style={{ padding: 12, borderRadius: 20, background: '#FFF0F0', border: '1.5px dashed #F5B5B8' }}>
+              <span className="badge-init" style={{ width: 36, height: 36, borderRadius: 12, color: b.ink }}>{initials(b.name)}</span>
+              <button className="link-btn grow" onClick={() => open({ kind: 'detail', id: t.id })}>
+                <span className="b8" style={{ display: 'block' }}>{t.title}</span>
+                <span className="small b8" style={{ color: 'var(--red)' }}>Telat dari {relDay(t.due_date).toLowerCase()} {hm(t.due_time)}</span>
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => updateTask(t.id, { date: day, due_date: day })}>Ke hari ini</button>
+              <button className="btn btn-ink btn-sm" onClick={() => toggleDone(t)}>Done</button>
+            </div>
+          );
+        })}
+        {overdue.length === 0 && <Empty>Semua beres, nggak ada yang telat!</Empty>}
+      </div>
+    </section>
+  );
+
+  const todaySec = (
+    <section>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h2 className="h2">{isOwner ? 'Semua tugas hari ini' : 'Tugas kamu hari ini'}</h2>
+        <button className="btn btn-ghost btn-sm" style={{ borderRadius: 999 }} onClick={() => open({ kind: 'new', date: day })}><Icon name="plus" size={13} stroke={2.6} />Tugas</button>
+      </div>
+      <div className="list">
+        {today.slice(0, isOwner ? 8 : 12).map((t) => <TaskCard key={t.id} t={t} />)}
+        {today.length > (isOwner ? 8 : 12) && <button className="btn btn-ghost" onClick={() => app.setTab('tasks')}>Lihat semua ({today.length})</button>}
+        {today.length === 0 && <Empty>Belum ada tugas hari ini.</Empty>}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="home">
+      <div>
+        {inboxCards}
+        {hero}
+        {mini}
+        {partnerCard}
+        {!isOwner && timeline}
+        {overdueSec}
+      </div>
+      <div>
+        {isOwner && timeline}
+        {quota}
+        {todaySec}
+      </div>
+    </div>
+  );
+}
