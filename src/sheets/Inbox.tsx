@@ -4,6 +4,8 @@ import { Avatar } from '../components/Art';
 import { KIND_LABEL, assigned, isOverdue } from '../lib/derive';
 import { relDay, tsDate, tsHM } from '../lib/date';
 import { todayList } from '../screens/Home';
+import PlanCard from '../components/PlanCard';
+import { splitPlan } from '../lib/ai';
 
 export default function Inbox() {
   const { messages, profiles, me, tasks, reminders, isOwner, day, close, ackMessage, open } = useApp();
@@ -30,6 +32,7 @@ export default function Inbox() {
           </div>
         )}
         {inbox.map((m) => {
+          if (m.kind === 'plan') return <PlanCard key={m.id} m={m} />;
           const mine = m.from_id === me!.id;
           const p = profiles.find((x) => x.id === (mine ? m.to_id : m.from_id));
           const future = new Date(m.send_at) > now;
@@ -38,7 +41,7 @@ export default function Inbox() {
               <Avatar who={mine ? me!.avatar : p?.avatar} size={34} />
               <div className="grow">
                 <div className="b8" style={{ fontSize: 13 }}>{mine ? `Kamu → ${p?.name}` : `Reminder dari ${p?.name}`}{future ? ' · terjadwal' : ''}</div>
-                <div className="small muted2" style={{ fontWeight: 600 }}>{m.body}</div>
+                <div className="small muted2" style={{ fontWeight: 600, whiteSpace: 'pre-wrap' }}>{splitPlan(m.body).text}</div>
                 <div className="tiny b8 muted" style={{ marginTop: 2 }}>{relDay(tsDate(m.send_at))} {tsHM(m.send_at)}{m.acked_at ? ' · dibalas “Siap!”' : mine && !future ? ' · belum dibaca' : ''}</div>
               </div>
               {!mine && !m.acked_at && <button className="btn btn-ink btn-sm" onClick={() => ackMessage(m.id)}>Siap!</button>}

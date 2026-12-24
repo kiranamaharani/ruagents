@@ -1,0 +1,207 @@
+import { sb } from './supabase';
+import { addDays, fmtShort, hm, relDay, today, wibHM, dayOfWeek } from './date';
+import { COLORS, isOverdue, scheduleLabel } from './derive';
+import type { Store } from './store';
+import type { Brand, Schedule, Task } from './types';
+
+export type AiAction = {
+  type: 'create_brand' | 'update_brand' | 'archive_brand' | 'restore_brand' | 'delete_brand'
+    | 'create_task' | 'update_task' | 'complete_task' | 'move_task' | 'delete_task' | 'send_reminder';
+  brand_id?: string; name?: string; schedule?: Schedule; target_min?: number; target_max?: number;
+  creator?: string; talent?: string | null; uploader?: string; deadline?: string; shoot_time?: string | null; deal_until?: string | null;
+  task_id?: string; title?: string; date?: string; due_date?: string; due_time?: string; status?: Task['status']; notes?: string;
+  to?: string; message?: string; send_in_minutes?: number;
+};
+export type AiPlan = { reply: string; actions: AiAction[]; model?: string };
+export type HistoryItem = { role: 'user' | 'assistant'; content: string };
+
+export const PLAN_MARK = '⟦plan⟧';
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+export const BRAND_ACTIONS = new Set(['create_brand', 'update_brand', 'archive_brand', 'restore_brand', 'delete_brand']);
+
+export function buildContext(s: Store) {
+  const day = today();
+  const name = (id: string | null) => s.profiles.find((p) => p.id === id)?.name || null;
+  const bname = (id: string | null) => s.brands.find((b) => b.id === id)?.name || 'Internal';
+  const horizon = addDays(day, 14);
+  const tasks = s.tasks
+    .filter((t) => (t.status !== 'done' && t.date <= horizon) || (t.date >= addDays(day, -2) && t.date <= day))
+    .sort((a, b) => (a.date + a.due_time).localeCompare(b.date + b.due_time))
+    .slice(0, 90)
+    .map((t) => ({ id: t.id, title: t.title, brand: bname(t.brand_id), date: t.date, due: t.due_date + ' ' + hm(t.due_time), status: isOverdue(t, day) ? 'overdue' : t.status, creator: name(t.creator_id), talent: name(t.talent_id), uploader: name(t.uploader_id) }));
+  return {
+    today: day, weekday: HARI[dayOfWeek(day)], now: wibHM(),
+    me: { name: s.me?.name, role: s.me?.role },
+    people: s.profiles.map((p) => ({ name: p.name, role: p.role })),
+    brands: s.brands.filter((b) => b.status !== 'deleted').map((b) => ({ id: b.id, name: b.name, status: b.status, schedule: b.schedule, target_min: b.target_min, target_max: b.target_max, creator: name(b.default_creator), talent: name(b.default_talent), uploader: name(b.default_uploader), deadline: hm(b.default_deadline), shoot_time: hm(b.default_shoot), deal_until: b.deal_until })),
+    tasks
+  };
+}
+
+export async function askAi(s: Store, text: string, history: HistoryItem[]): Promise<AiPlan> {
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  let res: Response;
+  try {
+    res = await fetch('/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ text, history, context: buildContext(s) })
+    });
+  } catch {
+    throw new Error('Nggak ada koneksi internet.');
+  }
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || 'AI error ' + res.status);
+  return { reply: out.reply || '', actions: Array.isArray(out.actions) ? out.actions : [], model: out.model };
+}
+
+// ---------- tampilan aksi ----------
+function personId(s: Store, n?: string | null): string | null {
+  if (!n) return null;
+  const x = n.trim().toLowerCase();
+  return s.profiles.find((p) => p.name.toLowerCase() === x || p.name.toLowerCase().startsWith(x))?.id || null;
+}
+const brandById = (s: Store, id?: string) => s.brands.find((b) => b.id === id);
+const taskById = (s: Store, id?: string) => s.tasks.find((t) => t.id === id);
+
+export type Described = { icon: string; title: string; detail: string; danger?: boolean; problem?: string };
+
+export function describe(s: Store, a: AiAction): Described {
+  const b = brandById(s, a.brand_id);
+  const t = taskById(s, a.task_id);
+  const sched = (x: Partial<Brand>) => scheduleLabel({ schedule: (x.schedule || 'daily') as Schedule, target_min: x.target_min || 1, target_max: Math.max(x.target_min || 1, x.target_max || x.target_min || 1) });
+  switch (a.type) {
+    case 'create_brand':
+      return {
+        icon: 'plus', title: `Tambah brand ${a.name || '(tanpa nama)'}`,
+        detail: [sched(a as any), a.creator && 'creator ' + a.creator, a.talent && 'talent ' + a.talent, a.uploader && 'upload ' + a.uploader, a.deal_until && 'deal s/d ' + fmtShort(a.deal_until)].filter(Boolean).join(' · '),
+        problem: !a.name ? 'Nama brand kosong' : s.brands.some((x) => x.status !== 'deleted' && x.name.toLowerCase() === a.name!.trim().toLowerCase()) ? 'Brand dengan nama ini sudah ada' : undefined
+      };
+    case 'update_brand': {
+      const ch = [a.name && 'nama → ' + a.name, (a.schedule || a.target_min || a.target_max) && 'target → ' + sched({ ...b, ...a } as any), a.talent !== undefined && 'talent → ' + (a.talent || 'tidak ada'), a.creator && 'creator → ' + a.creator, a.uploader && 'upload → ' + a.uploader, a.deadline && 'deadline → ' + a.deadline, a.deal_until !== undefined && 'deal s/d → ' + (a.deal_until ? fmtShort(a.deal_until) : 'tanpa batas')].filter(Boolean);
+      return { icon: 'edit', title: `Ubah ${b?.name || 'brand'}`, detail: ch.join(' · ') || 'tanpa perubahan', problem: !b ? 'Brand tidak ditemukan' : undefined };
+    }
+    case 'archive_brand':
+      return { icon: 'tag', title: `Lepas ${b?.name || 'brand'} dari board`, detail: 'Tugas baru berhenti dibuat. Riwayat & statistik tetap aman (bisa diaktifkan lagi).', problem: !b ? 'Brand tidak ditemukan' : b.status === 'archived' ? 'Sudah diarsip' : undefined };
+    case 'restore_brand':
+      return { icon: 'tag', title: `Aktifkan lagi ${b?.name || 'brand'}`, detail: 'Tugas otomatis jalan lagi mulai hari ini.', problem: !b ? 'Brand tidak ditemukan' : b.status === 'active' ? 'Sudah aktif' : undefined };
+    case 'delete_brand':
+      return { icon: 'trash', title: `Hapus permanen ${b?.name || 'brand'}`, detail: 'Semua tugas & riwayatnya ikut hilang. Tidak bisa dibatalkan.', danger: true, problem: !b ? 'Brand tidak ditemukan' : undefined };
+    case 'create_task':
+      return { icon: 'plus', title: `Tugas baru: ${a.title || '(tanpa judul)'}`, detail: [brandById(s, a.brand_id)?.name, a.date && relDay(a.date), a.due_time && 'deadline ' + a.due_time, a.creator && 'creator ' + a.creator, a.talent && 'talent ' + a.talent].filter(Boolean).join(' · '), problem: !a.title ? 'Judul kosong' : undefined };
+    case 'update_task':
+      return { icon: 'edit', title: `Ubah ${t?.title || 'tugas'}`, detail: [a.title && 'judul → ' + a.title, a.status && 'status → ' + a.status, a.due_time && 'deadline → ' + a.due_time, a.date && 'tanggal → ' + relDay(a.date), a.notes && 'catatan'].filter(Boolean).join(' · '), problem: !t ? 'Tugas tidak ditemukan' : undefined };
+    case 'complete_task':
+      return { icon: 'check', title: `Tandai selesai: ${t?.title || 'tugas'}`, detail: t ? relDay(t.date) : '', problem: !t ? 'Tugas tidak ditemukan' : undefined };
+    case 'move_task':
+      return { icon: 'cal', title: `Pindah ${t?.title || 'tugas'}`, detail: a.date ? 'ke ' + relDay(a.date) + ' (' + fmtShort(a.date) + ')' : '', problem: !t ? 'Tugas tidak ditemukan' : !a.date ? 'Tanggal kosong' : undefined };
+    case 'delete_task':
+      return { icon: 'trash', title: `Hapus tugas ${t?.title || ''}`, detail: 'Tidak bisa dibatalkan.', danger: true, problem: !t ? 'Tugas tidak ditemukan' : undefined };
+    case 'send_reminder':
+      return { icon: 'send', title: `Kirim reminder ke ${a.to || '?'}`, detail: `“${a.message || ''}”` + (a.send_in_minutes ? ` · ${a.send_in_minutes} menit lagi` : ' · sekarang'), problem: !personId(s, a.to) ? 'Penerima tidak dikenal' : !a.message ? 'Pesan kosong' : undefined };
+  }
+}
+
+// ---------- eksekusi ----------
+function pickColor(s: Store): [string, string] {
+  const used = new Set(s.brands.filter((b) => b.status === 'active').map((b) => b.ink));
+  return COLORS.find(([ink]) => !used.has(ink)) || COLORS[s.brands.length % COLORS.length];
+}
+const timeOk = (x?: string | null) => (x && /^\d{1,2}:\d{2}$/.test(x) ? x.padStart(5, '0') : null);
+const dateOk = (x?: string | null) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+
+export async function runAction(s: Store, a: AiAction): Promise<string | null> {
+  const me = s.me!.id;
+  switch (a.type) {
+    case 'create_brand': {
+      const [ink, bg] = pickColor(s);
+      const min = Math.max(1, a.target_min || 1);
+      const talent = personId(s, a.talent);
+      const r = await s.saveBrand({
+        name: (a.name || '').trim(), ink, bg, schedule: a.schedule || 'daily', target_min: min, target_max: Math.max(min, a.target_max || min),
+        default_creator: personId(s, a.creator) || me, default_talent: talent, default_uploader: personId(s, a.uploader) || personId(s, a.creator) || me,
+        default_deadline: timeOk(a.deadline) || '20:00', default_shoot: talent ? timeOk(a.shoot_time) || '10:00' : null,
+        deal_until: dateOk(a.deal_until), sort: s.brands.length + 1
+      });
+      return r ? null : 'gagal disimpan';
+    }
+    case 'update_brand': {
+      const b = brandById(s, a.brand_id);
+      if (!b) return 'brand tidak ditemukan';
+      const p: Partial<Brand> = {};
+      if (a.name) p.name = a.name.trim();
+      if (a.schedule) p.schedule = a.schedule;
+      if (a.target_min) p.target_min = a.target_min;
+      if (a.target_min || a.target_max) p.target_max = Math.max(a.target_min || b.target_min, a.target_max || (a.target_min ? a.target_min : b.target_max));
+      if (a.creator) p.default_creator = personId(s, a.creator);
+      if (a.uploader) p.default_uploader = personId(s, a.uploader);
+      if (a.talent !== undefined) p.default_talent = personId(s, a.talent);
+      if (a.deadline && timeOk(a.deadline)) p.default_deadline = timeOk(a.deadline)!;
+      if (a.shoot_time !== undefined) p.default_shoot = timeOk(a.shoot_time);
+      if (a.deal_until !== undefined) p.deal_until = dateOk(a.deal_until);
+      return (await s.saveBrand(p, b.id)) ? null : 'gagal disimpan';
+    }
+    case 'archive_brand': return a.brand_id && (await s.setBrandStatus(a.brand_id, 'archived')) ? null : 'gagal';
+    case 'restore_brand': return a.brand_id && (await s.setBrandStatus(a.brand_id, 'active')) ? null : 'gagal';
+    case 'delete_brand': return a.brand_id && (await s.setBrandStatus(a.brand_id, 'deleted')) ? null : 'gagal';
+    case 'create_task': {
+      const d = dateOk(a.date) || today();
+      const b = brandById(s, a.brand_id);
+      const talent = a.talent !== undefined ? personId(s, a.talent) : b?.default_talent || null;
+      const t = await s.createTask({
+        brand_id: b?.id || null, title: (a.title || 'Tugas baru').trim(), date: d, due_date: [dateOk(a.due_date), d].filter(Boolean).sort().pop()!,
+        due_time: timeOk(a.due_time) || (b ? hm(b.default_deadline) : '20:00'), shoot_time: talent ? timeOk(a.shoot_time) || (b?.default_shoot ? hm(b.default_shoot) : null) : null,
+        creator_id: personId(s, a.creator) || b?.default_creator || me, talent_id: talent, uploader_id: personId(s, a.uploader) || b?.default_uploader || me,
+        notes: a.notes || '', is_custom: true, status: 'todo'
+      });
+      return t ? null : 'gagal dibuat';
+    }
+    case 'update_task': {
+      const t = taskById(s, a.task_id);
+      if (!t) return 'tugas tidak ditemukan';
+      const p: Partial<Task> = {};
+      if (a.title) p.title = a.title;
+      if (a.status) p.status = a.status;
+      if (timeOk(a.due_time)) p.due_time = timeOk(a.due_time)!;
+      if (dateOk(a.date)) { p.date = a.date!; if (t.due_date < a.date!) p.due_date = a.date!; }
+      if (dateOk(a.due_date)) p.due_date = a.due_date!;
+      if (a.notes) p.notes = a.notes;
+      return (await s.updateTask(t.id, p)) ? null : 'gagal';
+    }
+    case 'complete_task': return a.task_id && (await s.updateTask(a.task_id, { status: 'done' })) ? null : 'gagal';
+    case 'move_task': {
+      const t = taskById(s, a.task_id);
+      const d = dateOk(a.date);
+      if (!t || !d) return 'data kurang';
+      return (await s.updateTask(t.id, { date: d, ...(t.due_date < d ? { due_date: d } : {}) })) ? null : 'gagal';
+    }
+    case 'delete_task': return a.task_id && (await s.deleteTask(a.task_id)) ? null : 'gagal';
+    case 'send_reminder': {
+      const to = personId(s, a.to);
+      if (!to || !a.message) return 'penerima/pesan kosong';
+      const at = new Date(Date.now() + (a.send_in_minutes || 0) * 60000);
+      const m = await s.sendMessage({ to_id: to, body: a.message, kind: 'Custom', send_at: at.toISOString(), repeat_minutes: 15, task_id: a.task_id || null });
+      return m ? null : 'gagal dikirim';
+    }
+  }
+  return 'aksi tidak dikenal';
+}
+
+export async function runPlan(s: Store, actions: AiAction[]): Promise<{ a: AiAction; err: string | null }[]> {
+  const out: { a: AiAction; err: string | null }[] = [];
+  for (const a of actions) {
+    try { out.push({ a, err: await runAction(s, a) }); } catch (e: any) { out.push({ a, err: e?.message || 'error' }); }
+  }
+  return out;
+}
+
+// ---------- permintaan persetujuan (Nofri → Kira) ----------
+export function encodePlanMessage(summary: string, actions: AiAction[]) {
+  return summary + '\n\n' + PLAN_MARK + JSON.stringify(actions);
+}
+export function splitPlan(body: string): { text: string; actions: AiAction[] | null } {
+  const i = body.indexOf(PLAN_MARK);
+  if (i < 0) return { text: body, actions: null };
+  try { return { text: body.slice(0, i).trim(), actions: JSON.parse(body.slice(i + PLAN_MARK.length)) }; } catch { return { text: body.slice(0, i).trim(), actions: null }; }
+}

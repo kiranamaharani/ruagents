@@ -3,7 +3,7 @@ import { useApp } from '../ctx';
 import { Sheet, Switch } from '../components/ui';
 import { Avatar, Icon } from '../components/Art';
 import { sb } from '../lib/supabase';
-import { disablePush, enablePush, isAndroid, isIOS, pushState, testLocalNotification, type PushState } from '../lib/push';
+import { disablePush, enablePush, isAndroid, isIOS, pushState, testLocalNotification, testServerPush, type PushState, type ServerTest } from '../lib/push';
 import type { Profile, ReminderKey } from '../lib/types';
 
 const REM: [ReminderKey, string, string][] = [
@@ -18,6 +18,7 @@ export default function ProfileSheet() {
   const { me, isOwner, close, open, updateProfile, toast } = useApp();
   const [ps, setPs] = useState<PushState | 'loading'>('loading');
   const [busy, setBusy] = useState(false);
+  const [test, setTest] = useState<ServerTest | 'loading' | null>(null);
   useEffect(() => { pushState().then(setPs).catch(() => setPs('unsupported')); }, []);
 
   const rt = me!.reminder_times;
@@ -25,9 +26,11 @@ export default function ProfileSheet() {
     updateProfile({ reminder_times: { ...rt, [k]: { ...rt[k], ...patch } } });
 
   const togglePush = async () => {
+    // enablePush harus dipanggil sebelum await apa pun (syarat iPhone)
+    const p = ps === 'on' ? disablePush() : enablePush(me!.id);
     setBusy(true);
     try {
-      const next = ps === 'on' ? await disablePush() : await enablePush(me!.id);
+      const next = await p;
       setPs(next);
       if (next === 'on') { toast('Push notifikasi nyala!'); testLocalNotification().catch(() => {}); }
       if (next === 'denied') toast('Izin notifikasi ditolak — aktifkan dari pengaturan HP');
@@ -60,7 +63,22 @@ export default function ProfileSheet() {
           <div className="grow"><div className="b8">Push notifikasi</div><div className="small b8 muted">{pushInfo[ps]}</div></div>
           {(ps === 'on' || ps === 'off') && <Switch on={ps === 'on'} onClick={() => !busy && togglePush()} label="Push notifikasi" />}
         </div>
-        {ps === 'on' && <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={() => testLocalNotification()}>Kirim notifikasi tes</button>}
+        {ps === 'on' && (
+          <div className="row wrap" style={{ marginTop: 10, gap: 6 }}>
+            <button className="btn btn-ghost btn-sm" onClick={() => testLocalNotification()}>Tes di HP ini</button>
+            <button className="btn btn-lime btn-sm" disabled={test === 'loading'} onClick={async () => { setTest('loading'); setTest(await testServerPush()); }}>{test === 'loading' ? 'Ngirim…' : 'Tes dari server'}</button>
+          </div>
+        )}
+        {test && test !== 'loading' && (
+          <div className="tile small b8" style={{ marginTop: 10, background: test.ok ? 'var(--lime-soft)' : '#FFF0F0', color: test.ok ? 'var(--ink)' : '#7A1D22' }}>
+            {test.error ? test.error : test.devices === 0 ? 'Server nggak nemu perangkat terdaftar buat akun ini. Matikan lalu nyalakan lagi push di atas.' : (
+              <>
+                {test.ok ? 'Server berhasil ngirim! Notifikasi harusnya muncul beberapa detik lagi.' : 'Server gagal ngirim:'}
+                {(test.results || []).map((r, i) => <div key={i} style={{ marginTop: 4 }}>{r.ok ? '✓' : '✕'} {r.device}{r.status ? ' (' + r.status + ')' : ''}{r.error ? ' — ' + r.error : ''}</div>)}
+              </>
+            )}
+          </div>
+        )}
         {ps === 'needs-install' && <div className="tile small b8" style={{ marginTop: 10, background: 'var(--lime-soft)' }}>Safari → <b>Share</b> (kotak panah atas) → <b>Add to Home Screen</b> → buka RUAGENTS dari ikon baru → balik ke sini & nyalain push.</div>}
         {ps === 'off' && isAndroid() && <div className="tiny b8 muted" style={{ marginTop: 8 }}>Tips: di Chrome tap ⋮ → “Add to Home screen / Install app” biar RUAGENTS jadi aplikasi.</div>}
       </div>

@@ -16,7 +16,9 @@ import Inbox from './sheets/Inbox';
 import Brands from './sheets/Brands';
 import BrandForm from './sheets/BrandForm';
 import ProfileSheet from './sheets/Profile';
+import Command from './sheets/Command';
 import { fmtLong, today } from './lib/date';
+import { syncPush } from './lib/push';
 
 function Splash({ children }: { children?: React.ReactNode }) {
   return (
@@ -60,6 +62,8 @@ export default function App() {
   }, [toastMsg]);
 
   const store = useStore(session, (m) => setToastMsg('Oops: ' + m));
+  const meId = store.me?.id;
+  useEffect(() => { if (meId) syncPush(meId); }, [meId]);
 
   const setTab = (t: Tab) => {
     setTabState(t);
@@ -114,6 +118,9 @@ export default function App() {
             <div className="fd" style={{ fontSize: 22, lineHeight: 1.1 }}>Hai, {me.name}!</div>
             <div className="small b8 muted">{fmtLong(today())} · {me.role === 'owner' ? 'Owner' : 'Talent & uploader'}</div>
           </div>
+          <button className="icon-btn" onClick={() => setSheet({ kind: 'ai' })} aria-label="Suruh RUAGENTS (AI)" style={{ background: 'var(--lime)' }}>
+            <Icon name="spark" size={20} stroke={2.2} />
+          </button>
           <button className="icon-btn" onClick={() => setSheet({ kind: 'inbox' })} aria-label="Notifikasi">
             <Icon name="bell" />
             {unread > 0 && <span style={{ position: 'absolute', top: 6, right: 6, minWidth: 17, height: 17, padding: '0 4px', borderRadius: 9, background: 'var(--lime)', fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{unread}</span>}
@@ -144,6 +151,7 @@ export default function App() {
       {sheet?.kind === 'brands' && <Brands />}
       {sheet?.kind === 'brandForm' && <BrandForm id={sheet.id} />}
       {sheet?.kind === 'profile' && <ProfileSheet />}
+      {sheet?.kind === 'ai' && <Command initial={sheet.text} />}
 
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </Ctx.Provider>

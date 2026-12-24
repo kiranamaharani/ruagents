@@ -6,8 +6,8 @@ create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
 -- ↓↓↓ GANTI ↓↓↓
-select vault.create_secret('https://evvdjlicbjopzfubshqf.supabase.co/rest/v1/', 'ruagents_project_url');
-select vault.create_secret('CRON_SECRET', 'ruagents_cron_secret');
+select vault.create_secret('https://PROJECT-REF.supabase.co', 'ruagents_project_url');
+select vault.create_secret('CRON_SECRET_YANG_SAMA_DENGAN_DI_EDGE_FUNCTION', 'ruagents_cron_secret');
 -- ↑↑↑ GANTI ↑↑↑
 
 -- 00:00 WIB (= 17:00 UTC): generate tugas harian & mingguan

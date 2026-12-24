@@ -12,7 +12,7 @@ export default function Login() {
     e.preventDefault();
     setBusy(true); setErr(null);
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw });
-    if (error) setErr(error.message === 'Invalid login credentials' ? 'Email atau password salah.' : error.message);
+    if (error) setErr(error.message === 'Invalid login credentials' ? 'Email atau password salah.' : /load failed|failed to fetch|network/i.test(error.message) ? 'Nggak bisa nyambung ke server. Cek internet, atau alamat Supabase di Vercel salah.' : error.message);
     setBusy(false);
   };
 

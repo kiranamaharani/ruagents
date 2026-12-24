@@ -3,12 +3,19 @@ import { useApp } from '../ctx';
 import { Avatar, Blob, CameraBuddy, Icon, Sparkles } from '../components/Art';
 import { Check, Empty, Ring } from '../components/ui';
 import TaskCard from '../components/TaskCard';
+import PlanCard from '../components/PlanCard';
+import { splitPlan } from '../lib/ai';
 import { KIND_BG, KIND_LABEL, assigned, brandLook, initials, isOverdue, sortTasks, weekQuota } from '../lib/derive';
 import { hm, relDay, tsDate, tsHM } from '../lib/date';
 import type { Task } from '../lib/types';
 
+/** Tugas yang direncanakan hari ini */
 export function todayList(tasks: Task[], day: string) {
-  return tasks.filter((t) => t.date === day || (t.status !== 'done' && t.date < day && t.due_date >= day));
+  return tasks.filter((t) => t.date === day);
+}
+/** Kuota fleksibel/mingguan yang belum dikerjakan tapi deadline-nya masih jauh (bukan overdue) */
+export function flexOpen(tasks: Task[], day: string) {
+  return tasks.filter((t) => t.status !== 'done' && t.date < day && t.due_date >= day);
 }
 
 export default function Home() {
@@ -21,6 +28,7 @@ export default function Home() {
   const done = today.filter((t) => t.status === 'done').length;
   const pct = today.length ? Math.round((done / today.length) * 100) : 0;
   const overdue = scope.filter((t) => isOverdue(t, day)).sort(sortTasks);
+  const flex = flexOpen(scope, day).sort(sortTasks);
 
   const remToday = (pid: string) => reminders.filter((r) => r.person_id === pid && tsDate(r.remind_at) === day).sort((a, b) => a.remind_at.localeCompare(b.remind_at));
   const myRem = remToday(me!.id);
@@ -39,13 +47,14 @@ export default function Home() {
   })() : null;
 
   const inboxCards = inbox.map((m) => {
+    if (m.kind === 'plan') return <PlanCard key={m.id} m={m} />;
     const from = profiles.find((p) => p.id === m.from_id);
     return (
       <div key={m.id} className="row" style={{ alignItems: 'flex-start', padding: 12, borderRadius: 20, background: from?.avatar === 'kira' ? 'var(--soft)' : 'var(--lime-soft)' }}>
         <Avatar who={from?.avatar} size={36} />
         <div className="grow">
           <div className="small b8">Reminder dari {from?.name} · {tsHM(m.send_at)}</div>
-          <div style={{ fontWeight: 600, marginTop: 2 }}>{m.body}</div>
+          <div style={{ fontWeight: 600, marginTop: 2, whiteSpace: 'pre-wrap' }}>{splitPlan(m.body).text}</div>
         </div>
         <button className="btn btn-ink btn-sm" onClick={() => ackMessage(m.id)}>Siap!</button>
       </div>
@@ -204,9 +213,32 @@ export default function Home() {
     </section>
   );
 
+  const promptBar = (
+    <button className="row link-btn" onClick={() => open({ kind: 'ai' })}
+      style={{ width: '100%', padding: '12px 14px', borderRadius: 20, background: '#fff', border: '2px solid var(--ink)', gap: 10, boxShadow: '0 4px 0 var(--ink)' }}>
+      <span style={{ width: 34, height: 34, borderRadius: 12, background: 'var(--lime)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Icon name="spark" size={18} stroke={2.2} /></span>
+      <span className="grow">
+        <span className="b8" style={{ display: 'block' }}>Suruh RUAGENTS…</span>
+        <span className="small muted ell" style={{ display: 'block', fontWeight: 600 }}>“ada deal baru sama brand X, 2 post per hari”</span>
+      </span>
+    </button>
+  );
+
+  const flexSec = flex.length > 0 && (
+    <section>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h2 className="h2">Kuota fleksibel</h2>
+        <span className="small b8 muted">bebas hari, deadline Minggu</span>
+      </div>
+      <div className="list">{flex.slice(0, 6).map((t) => <TaskCard key={t.id} t={t} />)}</div>
+      {flex.length > 6 && <button className="btn btn-ghost" style={{ marginTop: 8, width: '100%' }} onClick={() => app.setTab('tasks')}>+{flex.length - 6} lagi</button>}
+    </section>
+  );
+
   return (
     <div className="home">
       <div>
+        {promptBar}
         {inboxCards}
         {hero}
         {mini}
@@ -218,6 +250,7 @@ export default function Home() {
         {isOwner && timeline}
         {quota}
         {todaySec}
+        {flexSec}
       </div>
     </div>
   );

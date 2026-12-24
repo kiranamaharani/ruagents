@@ -10,6 +10,7 @@ export type SheetState =
   | { kind: 'brands' }
   | { kind: 'brandForm'; id?: string }
   | { kind: 'profile' }
+  | { kind: 'ai'; text?: string }
   | null;
 
 export interface AppCtx extends Store {

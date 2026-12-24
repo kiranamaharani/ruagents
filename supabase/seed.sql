@@ -6,13 +6,13 @@
 -- 3) Jalankan file ini di SQL Editor.
 -- =====================================================================
 
--- ↓↓↓ GANTI 'kiranamhrrr@gmail.com' dan chirooan@gmail.com' di dua insert ini ↓↓↓
+-- ↓↓↓ GANTI 'kira@email.com' dan 'nofri@email.com' di dua insert ini ↓↓↓
 insert into public.profiles (id, name, avatar, role, device)
-select id, 'Kira', 'kira', 'owner', 'ios' from auth.users where email = 'kiranamhrrr@gmail.com'
+select id, 'Kira', 'kira', 'owner', 'ios' from auth.users where email = 'kira@email.com'
 on conflict (id) do update set name = excluded.name, avatar = excluded.avatar, role = excluded.role, device = excluded.device;
 
 insert into public.profiles (id, name, avatar, role, device)
-select id, 'Nofri', 'nofri', 'member', 'android' from auth.users where email = 'chirooan@gmail.com'
+select id, 'Nofri', 'nofri', 'member', 'android' from auth.users where email = 'nofri@email.com'
 on conflict (id) do update set name = excluded.name, avatar = excluded.avatar, role = excluded.role, device = excluded.device;
 
 -- Brand awal (warna bisa diubah nanti di aplikasi)

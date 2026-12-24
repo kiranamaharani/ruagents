@@ -3,7 +3,7 @@ import { useApp } from '../ctx';
 import TaskCard from '../components/TaskCard';
 import { Blob, Icon } from '../components/Art';
 import { assigned, effStatus, isOverdue, sortTasks } from '../lib/derive';
-import { todayList } from './Home';
+import { flexOpen, todayList } from './Home';
 import type { EffStatus } from '../lib/types';
 
 type Seg = 'overdue' | 'today' | 'up' | 'done';
@@ -23,7 +23,7 @@ export default function Tasks() {
 
   const lists: Record<Seg, typeof tasks> = {
     overdue: scope.filter((t) => isOverdue(t, day)).sort(sortTasks),
-    today: todayList(scope, day).sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || a.due_time.localeCompare(b.due_time)),
+    today: [...todayList(scope, day).sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || a.due_time.localeCompare(b.due_time)), ...flexOpen(scope, day).sort(sortTasks)],
     up: scope.filter((t) => t.date > day && t.status !== 'done').sort(sortTasks),
     done: scope.filter((t) => t.status === 'done' && t.date < day).sort(sortTasks).reverse().slice(0, 60)
   };

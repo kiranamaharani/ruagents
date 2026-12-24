@@ -8,6 +8,30 @@ Command center konten **Kira & Nofri**: brand, tugas otomatis, overdue, talent r
 
 ---
 
+## Update Desember 2026: "Suruh RUAGENTS" + perbaikan push
+
+### Yang baru
+- **Suruh RUAGENTS** (tombol ✨ di header / bar di Beranda): ketik perintah biasa, misalnya
+  - "ada deal sama brand Glowly, 2 post per hari sampai akhir Februari, Nofri talent"
+  - "udah kelar sama Picsart, apus dari board" (diarsip, riwayat aman; hapus total cuma kalau bilang "hapus permanen")
+  - "Fabs Co jadi 3 post seminggu", "Yope balik lagi", "ingetin Nofri upload jam 8 malam", "tandain Joki post 1 selesai"
+  
+  Aplikasi nunjukin rencananya dulu, baru jalan setelah kamu tap **Oke, jalankan**. Kalau Nofri yang nyuruh ubah brand, rencananya dikirim ke Kira buat disetujui.
+- Push notifikasi: izin iPhone diminta langsung saat tap (dulu bisa keblokir), langganan otomatis diperbarui tiap buka app, dan ada tombol **Tes dari server** di Profil yang nunjukin hasil per HP.
+- Edge Function `send-push` ditulis ulang tanpa library web-push (pakai WebCrypto bawaan), jadi lebih cocok buat server Supabase.
+- Tap label status di kartu tugas buat ganti status (Belum → Dikerjain → Siap upload).
+- Kuota fleksibel mingguan punya bagian sendiri di Beranda.
+
+### Langkah update
+1. **Kode app**: upload isi folder ini ke repo GitHub `ruagents` (timpa file lama, hapus folder `ruagents/` dan `ruagents.zip` lama kalau masih ada). Vercel otomatis deploy.
+2. **Edge Function**: Supabase → Edge Functions → `send-push` → Code → ganti semua isinya dengan `supabase/functions/send-push/index.ts` yang baru → Deploy. Pastikan **Verify JWT tetap OFF**.
+3. Buka app → Profil → matikan lalu nyalakan lagi Push → tap **Tes dari server**.
+
+### Otak AI (pilih salah satu)
+- **Vercel AI Gateway** (default): kredit gratis $5/bulan baru aktif setelah ada kartu kredit terdaftar di Vercel → AI Gateway. Menambahkan kartu tidak otomatis menagih.
+- **Gemini gratis tanpa kartu**: bikin API key di aistudio.google.com → Vercel → Settings → Environment Variables → tambah `GEMINI_API_KEY` → redeploy.
+- Tanpa dua-duanya, app tetap ngerti perintah umum (brand baru, lepas brand, balikin brand, ubah target) lewat **mode sederhana**.
+
 ## Setup (sekali saja, ±30 menit)
 
 Siapkan file **`RUAGENTS-kunci-rahasia.txt`** (dikirim terpisah dari zip ini — jangan di-upload ke GitHub).
