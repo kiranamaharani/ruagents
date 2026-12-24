@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Icon } from './Art';
 import { STATUS_LABEL, STATUS_STYLE } from '../lib/derive';
 import type { EffStatus } from '../lib/types';
@@ -36,16 +36,42 @@ export function Switch({ on, onClick, label }: { on: boolean; onClick: () => voi
 }
 
 export function Sheet({ onClose, children, wide }: { onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; dy: number; on: boolean } | null>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, [onClose]);
+  // geser ke bawah buat nutup (kalau isi sheet lagi di paling atas)
+  const start = (e: React.TouchEvent) => {
+    const el = ref.current;
+    if (!el || el.scrollTop > 0) { drag.current = null; return; }
+    drag.current = { y: e.touches[0].clientY, dy: 0, on: false };
+  };
+  const move = (e: React.TouchEvent) => {
+    const d = drag.current, el = ref.current;
+    if (!d || !el) return;
+    d.dy = e.touches[0].clientY - d.y;
+    if (d.dy > 6 && el.scrollTop <= 0) { d.on = true; el.style.transition = 'none'; el.style.transform = `translateY(${d.dy}px)`; }
+  };
+  const end = () => {
+    const d = drag.current, el = ref.current;
+    drag.current = null;
+    if (!d || !el || !d.on) return;
+    if (d.dy > 110) { onClose(); return; }
+    el.style.transition = 'transform .18s ease'; el.style.transform = '';
+  };
   return (
     <div className="sheet-wrap" role="dialog" aria-modal="true">
       <button className="sheet-close" aria-label="Tutup" onClick={onClose} />
-      <div className="sheet" style={wide ? { maxWidth: 680 } : undefined}>
-        <div className="handle" />
+      <div ref={ref} className="sheet" style={wide ? { maxWidth: 680 } : undefined} onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={end}>
+        <div className="sheet-top">
+          <div className="handle" />
+          <button className="sheet-x" aria-label="Tutup" onClick={onClose}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
         {children}
       </div>
     </div>
