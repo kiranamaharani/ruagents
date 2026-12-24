@@ -6,11 +6,12 @@ import { BRAND_ACTIONS, askAi, describe, encodePlanMessage, runPlan, type AiActi
 
 const EXAMPLES = [
   'Ada deal baru sama Glowly, 2 post per hari sampai akhir Februari, Nofri talent',
-  'Udah kelar sama Picsart, lepas dari board',
-  'Fabs Co jadi 3 post per minggu aja',
-  'Besok jam 3 sore shooting collab Solvely, Nofri talent',
+  'Hapus Nofri dari talent Solvely',
+  'Tandain Joki post 1 udah',
+  'Bikin tugas shooting collab Solvely besok jam 3 sore, Nofri talent',
   'Ingetin Nofri upload Yope jam 8 malem',
-  'Tugas hari ini apa aja?'
+  'Udah kelar sama Picsart, lepas dari board',
+  'Rekap minggu ini'
 ];
 
 type Turn = { role: 'user' | 'assistant'; text: string; plan?: AiPlan; picked?: boolean[]; state?: 'idle' | 'running' | 'done' | 'sent' | 'cancelled'; desc?: Described[]; results?: { title: string; err: string | null }[] };

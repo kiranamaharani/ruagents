@@ -15,6 +15,8 @@ const plural = (n: number, w: string) => `${n} ${w}`;
 
 // Perintah (ubah data) dibiarkan ke perencana aksi, bukan dijawab di sini
 const ACTION = /\b(hapus|apus|buang|bersihin|tambah|tambahin|bikin|buat|deal|ubah|ganti|jadiin|tandain|tandai|ingetin|ingatkan|pindah|pindahin|geser|balikin|aktifin|lepas|arsip|kirim|set|atur)\b/;
+// kata kerja status/peran: kalimat begini perintah, bukan pertanyaan
+const DOING = /\b(jadi|jd|udah|udh|sudah|beres|done|selesai|kelar|dikerjain|ngerjain|siap upload|ready|talent|uploader|ingetin|remind|kabarin|bilangin|link|catatan)\b|https?:/;
 const QUESTION = /(\?|\b(apa|apa aja|apa saja|apaan|berapa|gimana|bagaimana|mana|kapan|siapa|kasi tau|kasih tau|kasitau|tunjukin|tampilin|liat|lihat|cek|show|list|daftar|rekap|ringkas|riwayat|history|histori|statistik|stats|progress|progres|performa|laporan|report|ngapain|ada apa|kegiatan|agenda|jadwal)\b)/;
 
 function findBrands(s: Store, t: string): Brand[] {
@@ -176,7 +178,8 @@ function dayAnswer(s: Store, day: string, d: string, label: string, personId?: s
 
 export function localAnswer(s: Store, text: string): string | null {
   const t = norm(text);
-  if (ACTION.test(t) && !/\?/.test(text)) return null;
+  const strongQ = /\?/.test(text) || /\b(apa|apa aja|apaan|berapa|gimana|bagaimana|kapan|siapa|ngapain|mana aja|riwayat|history|histori|rekap|laporan|statistik|report)\b/.test(t) || /^ (kasi|kasih|tolong kasih) tau /.test(t);
+  if ((ACTION.test(t) || DOING.test(t)) && !strongQ) return null;
   if (!QUESTION.test(t) && !/\b(brand|board|riwayat|history|overdue|telat|tugas|jadwal)\b/.test(t)) return null;
   const day = s.day;
   const brands = findBrands(s, t);

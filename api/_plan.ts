@@ -35,7 +35,10 @@ const Action = z.object({
   notes: z.string().optional(),
   to: z.string().optional().describe('nama penerima reminder'),
   message: z.string().optional().describe('isi reminder, bahasa santai'),
-  send_in_minutes: z.number().int().min(0).max(10080).optional()
+  send_in_minutes: z.number().int().min(0).max(10080).optional(),
+  drive_url: z.string().optional().describe('link Google Drive hasil konten (update_task)'),
+  published_url: z.string().optional().describe('link postingan yang sudah live (update_task)'),
+  reference_url: z.string().optional().describe('link referensi/contoh (update_task)')
 });
 
 export const Plan = z.object({
@@ -54,6 +57,9 @@ Aturan:
 - Ubah target/jadwal/talent/deadline brand → update_brand dengan field yang berubah saja.
 - Tugas sekali (shooting collab, revisi, meeting brand) → create_task. Tanggal relatif ("besok", "Jumat", "tanggal 3") hitung dari today. Brand isi brand_id kalau cocok.
 - "Tandain selesai X" → complete_task; "pindahin X ke besok" → move_task (date); ubah status/judul/deadline tugas → update_task.
+- Peran: creator = pembuat/editor, talent = yang tampil di kamera, uploader = yang upload/posting. "Nofri jadi talent Solvely" → update_brand talent. "Hapus Nofri dari talent Solvely"/"Solvely gak usah talent" → update_brand talent null. Untuk satu tugas → update_task (creator/talent/uploader). Perubahan peran/deadline brand otomatis ikut ke tugas yang belum beres. creator & uploader tidak boleh kosong; kalau user minta hapus, tanya mau dialihkan ke siapa.
+- Status tugas: "lagi dikerjain" → update_task status in_progress, "siap upload" → ready, "udah/beres/done" → complete_task. "Semua tugas X hari ini udah" → beberapa complete_task.
+- Link drive/publish/referensi untuk tugas → update_task drive_url/published_url/reference_url. Catatan → update_task notes.
 - "Hapus/bersihin semua yang overdue/telat" → SATU aksi clear_overdue (isi brand_id kalau user sebut brand tertentu). Jangan pecah jadi banyak delete_task.
 - "Ingetin Nofri ..." → send_reminder (to, message, send_in_minutes; 0 = sekarang).
 - Pakai id PERSIS dari konteks. Jangan mengarang id. Kalau nama brand/tugas ambigu atau tidak ada, tanya di reply dan kosongkan actions.
