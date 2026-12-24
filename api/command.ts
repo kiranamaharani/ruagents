@@ -39,7 +39,7 @@ export async function POST(request: Request): Promise<Response> {
     reply: (noCredit
       ? 'AI-nya belum aktif (kredit gratis Vercel AI Gateway butuh kartu terdaftar, atau isi GEMINI_API_KEY). '
       : 'AI lagi nggak bisa dihubungi. ') +
-      'Sementara aku ngerti perintah kayak: "deal sama brand Glowly 2 post per hari", "udah kelar sama Picsart, apus dari board", "Yope balik lagi", "Fabs Co jadi 3 post seminggu".',
+      'Sementara aku ngerti perintah kayak: "deal sama brand Glowly 2 post per hari", "udah kelar sama Picsart, apus dari board", "Yope balik lagi", "Fabs Co jadi 3 post seminggu", "hapus semua yang overdue".',
     actions: [], model: 'none', details: r.errors
   });
 }

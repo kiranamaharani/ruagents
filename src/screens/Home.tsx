@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp } from '../ctx';
 import { Avatar, Blob, CameraBuddy, Icon, Sparkles } from '../components/Art';
 import { Check, Empty, Ring } from '../components/ui';
@@ -20,8 +20,10 @@ export function flexOpen(tasks: Task[], day: string) {
 
 export default function Home() {
   const app = useApp();
-  const { me, other, tasks, brands, reminders, messages, profiles, isOwner, day, open, toggleDone, toggleReminder, ackMessage, updateTask } = app;
+  const { me, other, tasks, brands, reminders, messages, profiles, isOwner, day, open, toggleDone, toggleReminder, ackMessage, updateTask, deleteTasks, toast } = app;
   const now = new Date();
+  const [sure, setSure] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const scope = useMemo(() => (isOwner ? tasks : tasks.filter((t) => assigned(t, me!.id))), [tasks, isOwner, me]);
   const today = todayList(scope, day).sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || hm(a.due_time).localeCompare(hm(b.due_time)));
@@ -177,8 +179,27 @@ export default function Home() {
       <div className="row" style={{ marginBottom: 8, gap: 8 }}>
         <h2 className="h2">Overdue</h2>
         <span className="pill" style={{ background: 'var(--red-soft)', color: 'var(--red)', fontSize: 12 }}>{overdue.length}</span>
-        <span className="tiny b8 muted" style={{ marginLeft: 'auto' }}>nggak pernah dihapus</span>
+        {isOwner && overdue.length > 0 ? (
+          <div className="row" style={{ marginLeft: 'auto', gap: 6 }}>
+            {sure && <button className="btn btn-ghost btn-sm" onClick={() => setSure(false)}>Batal</button>}
+            <button className="btn btn-sm" disabled={clearing}
+              style={{ background: sure ? 'var(--red)' : 'var(--red-soft)', color: sure ? '#fff' : 'var(--red)' }}
+              onClick={async () => {
+                if (!sure) { setSure(true); return; }
+                setClearing(true);
+                const n = overdue.length;
+                const ok = await deleteTasks(overdue.map((t) => t.id));
+                setClearing(false); setSure(false);
+                if (ok) toast(n + ' tugas overdue dihapus');
+              }}>
+              {clearing ? 'Ngehapus…' : sure ? `Yakin, hapus ${overdue.length}` : 'Hapus semua'}
+            </button>
+          </div>
+        ) : (
+          <span className="tiny b8 muted" style={{ marginLeft: 'auto' }}>{isOwner ? '' : 'Kira yang bisa hapus'}</span>
+        )}
       </div>
+      {sure && <div className="small b8" style={{ color: 'var(--red)', marginBottom: 8 }}>Tugas telat yang belum beres bakal dihapus permanen dan nggak dibuat ulang. Riwayat yang udah beres tetap aman.</div>}
       <div className="list">
         {overdue.map((t) => {
           const b = brandLook(brands, t.brand_id);

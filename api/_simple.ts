@@ -63,6 +63,13 @@ export function simplePlan(text: string, ctx: Ctx): Plan | null {
   const t = norm(text);
   const today = ctx.today || new Date().toISOString().slice(0, 10);
 
+  // 0) Bersihin overdue
+  if (/(overdue|telat|ketinggalan|lewat deadline)/.test(t) && /(hapus|apus|bersih|buang|clear|delete|ilangin)/.test(t)) {
+    const b = findBrand(ctx, text, ['active', 'archived'])[0];
+    const n = (ctx.tasks || []).filter((x) => x.status === 'overdue' && (!b || x.brand === b.name)).length;
+    return { reply: n ? `Oke, ${n} tugas overdue${b ? ' ' + b.name : ''} bakal aku hapus.` : 'Nggak ada tugas overdue, aman!', actions: n ? [{ type: 'clear_overdue', ...(b ? { brand_id: b.id } : {}) }] : [] };
+  }
+
   // 1) Lepas / selesai sama brand
   if (/(kelar|selesai|putus|udahan|berhenti|stop|apus|hapus|lepas|buang|keluarin|arsip)/.test(t) && !/(tugas|task|post \d)/.test(t)) {
     const hits = findBrand(ctx, text, ['active']);

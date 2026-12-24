@@ -23,7 +23,7 @@ export async function demoAsk(text: string, context: any) {
   const p = simplePlan(text, context);
   if (p) return { reply: p.reply, actions: p.actions as any[], model: 'prototype' };
   return {
-    reply: 'Di prototype ini aku cuma ngerti perintah umum, misalnya: "deal sama brand Glowly 2 post per hari, Nofri talent", "udah kelar sama Picsart, apus dari board", "Yope balik lagi", "Fabs Co jadi 3 post seminggu". Di app asli (pakai AI) bisa jauh lebih bebas.',
+    reply: 'Di prototype ini aku cuma ngerti perintah umum, misalnya: "deal sama brand Glowly 2 post per hari, Nofri talent", "udah kelar sama Picsart, apus dari board", "Yope balik lagi", "Fabs Co jadi 3 post seminggu", "hapus semua yang overdue". Di app asli (pakai AI) bisa jauh lebih bebas.',
     actions: [], model: 'prototype'
   };
 }

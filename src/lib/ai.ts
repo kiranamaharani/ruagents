@@ -7,7 +7,7 @@ import type { Brand, Schedule, Task } from './types';
 
 export type AiAction = {
   type: 'create_brand' | 'update_brand' | 'archive_brand' | 'restore_brand' | 'delete_brand'
-    | 'create_task' | 'update_task' | 'complete_task' | 'move_task' | 'delete_task' | 'send_reminder';
+    | 'create_task' | 'update_task' | 'complete_task' | 'move_task' | 'delete_task' | 'clear_overdue' | 'send_reminder';
   brand_id?: string; name?: string; schedule?: Schedule; target_min?: number; target_max?: number;
   creator?: string; talent?: string | null; uploader?: string; deadline?: string; shoot_time?: string | null; deal_until?: string | null;
   task_id?: string; title?: string; date?: string; due_date?: string; due_time?: string; status?: Task['status']; notes?: string;
@@ -69,6 +69,8 @@ const taskById = (s: Store, id?: string) => s.tasks.find((t) => t.id === id);
 
 export type Described = { icon: string; title: string; detail: string; danger?: boolean; problem?: string };
 
+export const overdueOf = (s: Store, brandId?: string) => s.tasks.filter((t) => isOverdue(t, today()) && (!brandId || t.brand_id === brandId));
+
 export function describe(s: Store, a: AiAction): Described {
   const b = brandById(s, a.brand_id);
   const t = taskById(s, a.task_id);
@@ -100,6 +102,11 @@ export function describe(s: Store, a: AiAction): Described {
       return { icon: 'cal', title: `Pindah ${t?.title || 'tugas'}`, detail: a.date ? 'ke ' + relDay(a.date) + ' (' + fmtShort(a.date) + ')' : '', problem: !t ? 'Tugas tidak ditemukan' : !a.date ? 'Tanggal kosong' : undefined };
     case 'delete_task':
       return { icon: 'trash', title: `Hapus tugas ${t?.title || ''}`, detail: 'Tidak bisa dibatalkan.', danger: true, problem: !t ? 'Tugas tidak ditemukan' : undefined };
+    case 'clear_overdue': {
+      const n = overdueOf(s, a.brand_id).length;
+      return { icon: 'trash', title: `Hapus semua tugas overdue${b ? ' ' + b.name : ''} (${n})`, detail: 'Tugas yang telat dan belum beres dihapus permanen, nggak bakal dibuat ulang. Nggak bisa dibatalkan.', danger: true,
+        problem: a.brand_id && !b ? 'Brand tidak ditemukan' : s.me?.role !== 'owner' ? 'Cuma Kira yang bisa hapus tugas' : n === 0 ? 'Nggak ada yang overdue' : undefined };
+    }
     case 'send_reminder':
       return { icon: 'send', title: `Kirim reminder ke ${a.to || '?'}`, detail: `“${a.message || ''}”` + (a.send_in_minutes ? ` · ${a.send_in_minutes} menit lagi` : ' · sekarang'), problem: !personId(s, a.to) ? 'Penerima tidak dikenal' : !a.message ? 'Pesan kosong' : undefined };
   }
@@ -179,6 +186,7 @@ export async function runAction(s: Store, a: AiAction): Promise<string | null> {
       return (await s.updateTask(t.id, { date: d, ...(t.due_date < d ? { due_date: d } : {}) })) ? null : 'gagal';
     }
     case 'delete_task': return a.task_id && (await s.deleteTask(a.task_id)) ? null : 'gagal';
+    case 'clear_overdue': return (await s.deleteTasks(overdueOf(s, a.brand_id).map((t) => t.id))) ? null : 'gagal';
     case 'send_reminder': {
       const to = personId(s, a.to);
       if (!to || !a.message) return 'penerima/pesan kosong';

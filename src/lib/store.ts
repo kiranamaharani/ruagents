@@ -30,6 +30,7 @@ export interface Store {
   toggleDone: (t: Task) => Promise<boolean>;
   createTask: (t: Partial<Task>) => Promise<Task | null>;
   deleteTask: (id: string) => Promise<boolean>;
+  deleteTasks: (ids: string[]) => Promise<boolean>;
   toggleReminder: (r: TalentReminder) => Promise<void>;
   sendMessage: (m: Partial<Message>) => Promise<Message | null>;
   ackMessage: (id: string) => Promise<void>;
@@ -159,6 +160,18 @@ export function useStore(session: Session | null, onError: (msg: string) => void
     return true;
   }, []);
 
+  const deleteTasks = useCallback(async (ids: string[]) => {
+    if (!ids.length) return true;
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100);
+      const { error } = await sb.from('tasks').delete().in('id', part);
+      if (error) return fail(error);
+      setTasks((l) => l.filter((t) => !part.includes(t.id)));
+      setReminders((l) => l.filter((r) => !part.includes(r.task_id)));
+    }
+    return true;
+  }, []);
+
   const toggleReminder = useCallback(async (r: TalentReminder) => {
     setReminders((l) => l.map((x) => (x.id === r.id ? { ...x, done: !r.done } : x)));
     const { error } = await sb.from('talent_reminders').update({ done: !r.done }).eq('id', r.id);
@@ -218,7 +231,7 @@ export function useStore(session: Session | null, onError: (msg: string) => void
 
   return {
     ready, error, me, other, profiles, brands, tasks, reminders, messages, day, reload,
-    updateTask, toggleDone, createTask, deleteTask, toggleReminder, sendMessage, ackMessage,
+    updateTask, toggleDone, createTask, deleteTask, deleteTasks, toggleReminder, sendMessage, ackMessage,
     saveBrand, setBrandStatus, updateProfile
   };
 }

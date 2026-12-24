@@ -10,7 +10,7 @@ const MODELS = (process.env.AI_MODELS ||
 
 const ACTIONS = [
   'create_brand', 'update_brand', 'archive_brand', 'restore_brand', 'delete_brand',
-  'create_task', 'update_task', 'complete_task', 'move_task', 'delete_task', 'send_reminder'
+  'create_task', 'update_task', 'complete_task', 'move_task', 'delete_task', 'clear_overdue', 'send_reminder'
 ] as const;
 
 const Action = z.object({
@@ -54,6 +54,7 @@ Aturan:
 - Ubah target/jadwal/talent/deadline brand → update_brand dengan field yang berubah saja.
 - Tugas sekali (shooting collab, revisi, meeting brand) → create_task. Tanggal relatif ("besok", "Jumat", "tanggal 3") hitung dari today. Brand isi brand_id kalau cocok.
 - "Tandain selesai X" → complete_task; "pindahin X ke besok" → move_task (date); ubah status/judul/deadline tugas → update_task.
+- "Hapus/bersihin semua yang overdue/telat" → SATU aksi clear_overdue (isi brand_id kalau user sebut brand tertentu). Jangan pecah jadi banyak delete_task.
 - "Ingetin Nofri ..." → send_reminder (to, message, send_in_minutes; 0 = sekarang).
 - Pakai id PERSIS dari konteks. Jangan mengarang id. Kalau nama brand/tugas ambigu atau tidak ada, tanya di reply dan kosongkan actions.
 - Satu perintah boleh menghasilkan beberapa aksi (mis. lepas 2 brand + tambah 1 brand).
