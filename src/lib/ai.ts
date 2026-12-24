@@ -2,18 +2,24 @@ import { DEMO, demoAsk } from '@demo';
 import { localAnswer } from './ask';
 import { sb } from './supabase';
 import { addDays, fmtShort, hm, relDay, today, wibHM, dayOfWeek } from './date';
-import { COLORS, isOverdue, scheduleLabel } from './derive';
+import { COLORS, STAGE_LABEL, isOverdue, scheduleLabel, stageStatus } from './derive';
+import { EARN_LABEL, money, parseAmount } from './money';
+import { convert } from './store';
 import type { Store } from './store';
-import type { Brand, Schedule, Task } from './types';
+import type { Brand, Currency, EarnStatus, Schedule, Stage, Task } from './types';
 
 export type AiAction = {
   type: 'create_brand' | 'update_brand' | 'archive_brand' | 'restore_brand' | 'delete_brand'
-    | 'create_task' | 'update_task' | 'complete_task' | 'move_task' | 'delete_task' | 'clear_overdue' | 'send_reminder';
+    | 'create_task' | 'update_task' | 'complete_task' | 'move_task' | 'delete_task' | 'clear_overdue' | 'send_reminder'
+    | 'set_stage' | 'skip_task' | 'add_idea' | 'add_income' | 'create_earn_brand' | 'update_earn_brand' | 'set_rate';
   brand_id?: string; name?: string; schedule?: Schedule; target_min?: number; target_max?: number;
   creator?: string; talent?: string | null; uploader?: string; deadline?: string; shoot_time?: string | null; deal_until?: string | null;
   task_id?: string; title?: string; date?: string; due_date?: string; due_time?: string; status?: Task['status']; notes?: string;
   to?: string; message?: string; send_in_minutes?: number;
   drive_url?: string; published_url?: string; reference_url?: string;
+  instagram_url?: string; tiktok_url?: string; youtube_url?: string;
+  stage?: Stage | null;
+  earn_id?: string; amount?: number | string; currency?: Currency; earn_status?: EarnStatus; owner?: string; rate?: number;
 };
 export type AiPlan = { reply: string; actions: AiAction[]; model?: string };
 export type HistoryItem = { role: 'user' | 'assistant'; content: string };
@@ -38,6 +44,11 @@ export function buildContext(s: Store) {
     people: s.profiles.map((p) => ({ name: p.name, role: p.role })),
     brands: s.brands.filter((b) => b.status !== 'deleted').map((b) => ({ id: b.id, name: b.name, status: b.status, schedule: b.schedule, target_min: b.target_min, target_max: b.target_max, creator: name(b.default_creator), talent: name(b.default_talent), uploader: name(b.default_uploader), deadline: hm(b.default_deadline), shoot_time: hm(b.default_shoot), deal_until: b.deal_until })),
     tasks,
+    earn: s.v2 ? {
+      usd_rate: s.usdRate,
+      brands: s.earnBrands.map((e) => ({ id: e.id, name: e.name, amount: e.amount, currency: e.currency, status: e.status, owner: name(e.owner_id), board_brand: e.brand_id ? bname(e.brand_id) : null }))
+    } : undefined,
+    ideas: s.v2 ? s.ideas.filter((i) => !i.used_task_id).slice(0, 20).map((i) => ({ title: i.title, brand: i.brand_id ? bname(i.brand_id) : null })) : undefined,
     history: s.brands.filter((b) => b.status !== 'deleted').map((b) => {
       const d = s.tasks.filter((t) => t.brand_id === b.id && t.status === 'done');
       return { brand: b.name, done_7d: d.filter((t) => t.date >= addDays(day, -6)).length, done_30d: d.filter((t) => t.date >= addDays(day, -29)).length, done_total: d.length, last_done: d.map((t) => t.date).sort().pop() || null };
@@ -109,7 +120,7 @@ export function describe(s: Store, a: AiAction): Described {
     case 'update_task':
       return { icon: 'edit', title: `Ubah ${t?.title || 'tugas'}`, detail: [a.title && 'judul → ' + a.title, a.status && 'status → ' + ({ todo: 'belum', in_progress: 'lagi dikerjain', ready: 'siap upload', done: 'selesai' } as Record<string, string>)[a.status],
         a.creator && 'pembuat → ' + a.creator, a.talent !== undefined && 'talent → ' + (a.talent || 'tidak ada'), a.uploader && 'upload → ' + a.uploader, a.shoot_time && 'shooting → ' + a.shoot_time,
-        a.drive_url && 'link drive', a.published_url && 'link publish', a.reference_url && 'link referensi', a.due_time && 'deadline → ' + a.due_time, a.date && 'tanggal → ' + relDay(a.date), a.notes && 'catatan'].filter(Boolean).join(' · '), problem: !t ? 'Tugas tidak ditemukan' : undefined };
+        a.drive_url && 'link drive', a.published_url && 'link publish', a.reference_url && 'link referensi', a.instagram_url && 'link IG', a.tiktok_url && 'link TikTok', a.youtube_url && 'link YouTube', a.due_time && 'deadline → ' + a.due_time, a.date && 'tanggal → ' + relDay(a.date), a.notes && 'catatan'].filter(Boolean).join(' · '), problem: !t ? 'Tugas tidak ditemukan' : undefined };
     case 'complete_task':
       return { icon: 'check', title: `Tandai selesai: ${t?.title || 'tugas'}`, detail: t ? relDay(t.date) : '', problem: !t ? 'Tugas tidak ditemukan' : undefined };
     case 'move_task':
@@ -121,6 +132,27 @@ export function describe(s: Store, a: AiAction): Described {
       return { icon: 'trash', title: `Hapus semua tugas overdue${b ? ' ' + b.name : ''} (${n})`, detail: 'Tugas yang telat dan belum beres dihapus permanen, nggak bakal dibuat ulang. Nggak bisa dibatalkan.', danger: true,
         problem: a.brand_id && !b ? 'Brand tidak ditemukan' : s.me?.role !== 'owner' ? 'Cuma Kira yang bisa hapus tugas' : n === 0 ? 'Nggak ada yang overdue' : undefined };
     }
+    case 'set_stage':
+      return { icon: 'edit', title: `${t?.title || 'Tugas'} → ${a.stage ? STAGE_LABEL[a.stage] : 'tanpa tahapan'}`, detail: a.stage === 'revision' ? 'Hitungan revisi nambah 1' : '', problem: !s.v2 ? 'Butuh update database v2' : !t ? 'Tugas tidak ditemukan' : undefined };
+    case 'skip_task':
+      return { icon: 'x', title: `Skip ${t?.title || 'tugas'}`, detail: 'Tetap kecatat di statistik', problem: !s.v2 ? 'Butuh update database v2' : !t ? 'Tugas tidak ditemukan' : undefined };
+    case 'add_idea':
+      return { icon: 'bulb', title: `Catat ide: ${a.title || ''}`, detail: b ? b.name : 'Bank ide', problem: !s.v2 ? 'Butuh update database v2' : !a.title ? 'Idenya kosong' : undefined };
+    case 'add_income': {
+      const e = s.earnBrands.find((x) => x.id === a.earn_id);
+      const cur = (a.currency || e?.currency || 'USD') as Currency;
+      const n = typeof a.amount === 'number' ? a.amount : parseAmount(String(a.amount || ''), cur);
+      const x = e ? convert(n || 0, cur, e.currency, s.usdRate) : 0;
+      return { icon: 'wallet', title: `${e?.name || 'Brand'} +${money(n || 0, cur)}${a.earn_status ? ' · ' + EARN_LABEL[a.earn_status] : ''}`, detail: e ? `Total jadi ${money(Math.round((e.amount + x) * 100) / 100, e.currency)}` : '', problem: !s.v2 ? 'Butuh update database v2' : !e ? 'Brand di tab Duit tidak ditemukan' : !(n > 0) ? 'Nominal kosong' : undefined };
+    }
+    case 'create_earn_brand':
+      return { icon: 'wallet', title: `Brand duit baru: ${a.name || ''}`, detail: [a.amount ? money(Number(a.amount) || 0, (a.currency || 'USD') as Currency) : '', a.earn_status ? EARN_LABEL[a.earn_status] : '', a.owner ? 'punya ' + a.owner : ''].filter(Boolean).join(' · '), problem: !s.v2 ? 'Butuh update database v2' : !a.name ? 'Nama kosong' : s.earnBrands.some((e) => e.name.toLowerCase() === (a.name || '').toLowerCase()) ? 'Sudah ada di tab Duit' : undefined };
+    case 'update_earn_brand': {
+      const e = s.earnBrands.find((x) => x.id === a.earn_id);
+      return { icon: 'wallet', title: `Ubah ${e?.name || 'brand duit'}`, detail: [a.earn_status && 'status → ' + EARN_LABEL[a.earn_status], a.owner && 'punya → ' + a.owner, a.name && 'nama → ' + a.name].filter(Boolean).join(' · '), problem: !e ? 'Brand di tab Duit tidak ditemukan' : undefined };
+    }
+    case 'set_rate':
+      return { icon: 'swap', title: `Kurs jadi Rp${Math.round(a.rate || 0).toLocaleString('id-ID')}/USD`, detail: '', problem: !(Number(a.rate) > 0) ? 'Kurs kosong' : undefined };
     case 'send_reminder':
       return { icon: 'send', title: `Kirim reminder ke ${a.to || '?'}`, detail: `“${a.message || ''}”` + (a.send_in_minutes ? ` · ${a.send_in_minutes} menit lagi` : ' · sekarang'), problem: !personId(s, a.to) ? 'Penerima tidak dikenal' : !a.message ? 'Pesan kosong' : undefined };
   }
@@ -210,6 +242,10 @@ export async function runAction(s: Store, a: AiAction): Promise<string | null> {
       if (a.drive_url) p.drive_url = a.drive_url;
       if (a.published_url) p.published_url = a.published_url;
       if (a.reference_url) p.reference_url = a.reference_url;
+      if (s.v2 && (a.instagram_url || a.tiktok_url || a.youtube_url || a.published_url)) {
+        p.links = { ...(t.links || {}), ...(a.instagram_url ? { instagram: a.instagram_url } : {}), ...(a.tiktok_url ? { tiktok: a.tiktok_url } : {}), ...(a.youtube_url ? { youtube: a.youtube_url } : {}), ...(a.published_url && !a.instagram_url && !a.tiktok_url && !a.youtube_url ? { other: a.published_url } : {}) };
+        delete p.published_url;
+      }
       if (!Object.keys(p).length) return 'nggak ada yang diubah';
       return (await s.updateTask(t.id, p)) ? null : 'gagal';
     }
@@ -222,6 +258,33 @@ export async function runAction(s: Store, a: AiAction): Promise<string | null> {
     }
     case 'delete_task': return a.task_id && (await s.deleteTask(a.task_id)) ? null : 'gagal';
     case 'clear_overdue': return (await s.deleteTasks(overdueOf(s, a.brand_id).map((t) => t.id))) ? null : 'gagal';
+    case 'set_stage': {
+      const t = taskById(s, a.task_id);
+      if (!t) return 'tugas tidak ditemukan';
+      const st = (a.stage || null) as Stage | null;
+      return (await s.updateTask(t.id, { stage: st, status: stageStatus(st), ...(st === 'revision' && t.stage !== 'revision' ? { revisions: (t.revisions || 0) + 1 } : {}) })) ? null : 'gagal';
+    }
+    case 'skip_task': return a.task_id && (await s.updateTask(a.task_id, { status: 'skipped' })) ? null : 'gagal';
+    case 'add_idea': return (await s.saveIdea({ title: (a.title || '').trim(), notes: a.notes || '', brand_id: a.brand_id || null })) ? null : 'gagal';
+    case 'add_income': {
+      const e = s.earnBrands.find((x) => x.id === a.earn_id);
+      if (!e) return 'brand tidak ditemukan';
+      const cur = (a.currency || e.currency) as Currency;
+      const n = typeof a.amount === 'number' ? a.amount : parseAmount(String(a.amount || ''), cur);
+      return (await s.addIncome(e.id, n, cur, a.earn_status)) ? null : 'gagal';
+    }
+    case 'create_earn_brand': {
+      const cur = (a.currency || 'USD') as Currency;
+      const n = typeof a.amount === 'number' ? a.amount : parseAmount(String(a.amount || '0'), cur) || 0;
+      const link = s.brands.find((b) => b.status !== 'deleted' && b.name.toLowerCase().replace(/[^a-z0-9]/g, '') === (a.name || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+      return (await s.saveEarnBrand({ name: (a.name || '').trim(), amount: n, currency: cur, status: a.earn_status || 'masuk', owner_id: personId(s, a.owner) || me, brand_id: link?.id || null })) ? null : 'gagal';
+    }
+    case 'update_earn_brand': {
+      const e = s.earnBrands.find((x) => x.id === a.earn_id);
+      if (!e) return 'brand tidak ditemukan';
+      return (await s.saveEarnBrand({ ...(a.earn_status ? { status: a.earn_status } : {}), ...(a.owner && personId(s, a.owner) ? { owner_id: personId(s, a.owner) } : {}), ...(a.name ? { name: a.name } : {}) }, e.id)) ? null : 'gagal';
+    }
+    case 'set_rate': return (await s.setUsdRate(Number(a.rate))) ? null : 'gagal';
     case 'send_reminder': {
       const to = personId(s, a.to);
       if (!to || !a.message) return 'penerima/pesan kosong';

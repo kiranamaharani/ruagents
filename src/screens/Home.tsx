@@ -6,7 +6,7 @@ import TaskCard from '../components/TaskCard';
 import PlanCard from '../components/PlanCard';
 import { splitPlan } from '../lib/ai';
 import { KIND_BG, KIND_LABEL, assigned, brandLook, initials, isOverdue, sortTasks, weekQuota } from '../lib/derive';
-import { hm, relDay, tsDate, tsHM } from '../lib/date';
+import { addDays, diffDays, fmtShort, hm, relDay, tsDate, tsHM } from '../lib/date';
 import type { Task } from '../lib/types';
 
 /** Tugas yang direncanakan hari ini */
@@ -20,7 +20,7 @@ export function flexOpen(tasks: Task[], day: string) {
 
 export default function Home() {
   const app = useApp();
-  const { me, other, tasks, brands, reminders, messages, profiles, isOwner, day, open, toggleDone, toggleReminder, ackMessage, updateTask, deleteTasks, toast } = app;
+  const { me, other, tasks, brands, reminders, messages, profiles, isOwner, day, open, toggleDone, toggleReminder, ackMessage, updateTask, deleteTasks, restoreTasks, toast, v2, ideas } = app;
   const now = new Date();
   const [sure, setSure] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -131,7 +131,7 @@ export default function Home() {
   const timeline = myRem.length > 0 && (
     <section>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-        <h2 className="h2">Timeline talent</h2>
+        <h2 className="h2">Timeline kamu</h2>
         <span className="small b8 muted">otomatis</span>
       </div>
       <div className="list">
@@ -188,9 +188,10 @@ export default function Home() {
                 if (!sure) { setSure(true); return; }
                 setClearing(true);
                 const n = overdue.length;
-                const ok = await deleteTasks(overdue.map((t) => t.id));
+                const ids = overdue.map((t) => t.id);
+                const ok = await deleteTasks(ids);
                 setClearing(false); setSure(false);
-                if (ok) toast(n + ' tugas overdue dihapus');
+                if (ok) toast(n + ' tugas overdue dihapus', v2 ? () => restoreTasks(ids) : undefined);
               }}>
               {clearing ? 'Ngehapus…' : sure ? `Yakin, hapus ${overdue.length}` : 'Hapus semua'}
             </button>
@@ -199,7 +200,7 @@ export default function Home() {
           <span className="tiny b8 muted" style={{ marginLeft: 'auto' }}>{isOwner ? '' : 'Kira yang bisa hapus'}</span>
         )}
       </div>
-      {sure && <div className="small b8" style={{ color: 'var(--red)', marginBottom: 8 }}>Tugas telat yang belum beres bakal dihapus permanen dan nggak dibuat ulang. Riwayat yang udah beres tetap aman.</div>}
+      {sure && <div className="small b8" style={{ color: 'var(--red)', marginBottom: 8 }}>{v2 ? 'Tugas telat yang belum beres masuk tempat sampah 7 hari (bisa dibalikin) dan nggak dibuat ulang.' : 'Tugas telat yang belum beres bakal dihapus permanen dan nggak dibuat ulang.'} Riwayat yang udah beres tetap aman.</div>}
       <div className="list">
         {overdue.map((t) => {
           const b = brandLook(brands, t.brand_id);
@@ -245,6 +246,54 @@ export default function Home() {
     </button>
   );
 
+  // deal mau habis (≤ 7 hari)
+  const ending = isOwner ? brands.filter((b) => b.status === 'active' && b.deal_until && b.deal_until >= day && b.deal_until <= addDays(day, 7)) : [];
+  const endingSec = ending.length > 0 && (
+    <div className="tile" style={{ background: 'var(--yellow, #FBEFB8)' }}>
+      <div className="b8">Deal mau habis</div>
+      {ending.map((b) => <div key={b.id} className="small b8 muted2" style={{ marginTop: 2 }}>{b.name} · sampai {fmtShort(b.deal_until!)} ({diffDays(b.deal_until!, day) === 0 ? 'hari ini' : diffDays(b.deal_until!, day) + ' hari lagi'}). Saatnya follow up perpanjangan.</div>)}
+    </div>
+  );
+
+  // nunggu approval brand
+  const waiting = scope.filter((t) => t.stage === 'brand_review' && t.status !== 'done' && t.status !== 'skipped');
+  const waitingSec = waiting.length > 0 && (
+    <section>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h2 className="h2">Nunggu approval brand</h2>
+        <span className="pill" style={{ background: '#FBEFB8', color: '#7A5A00' }}>{waiting.length}</span>
+      </div>
+      <div className="list">{waiting.slice(0, 6).map((t) => <TaskCard key={t.id} t={t} />)}</div>
+    </section>
+  );
+
+  // gabung shooting: talent punya ≥2 sesi shooting hari ini di jam beda
+  const myShoots = myRem.filter((r) => r.kind === 'shooting' && !r.done && new Date(r.remind_at).getTime() > now.getTime());
+  const shootTimes = Array.from(new Set(myShoots.map((r) => tsHM(r.remind_at))));
+  const batchSec = myShoots.length >= 2 && shootTimes.length >= 2 && (
+    <div className="tile row" style={{ background: 'var(--soft)', gap: 10 }}>
+      <CameraBuddy style={{ width: 44, height: 44, flex: 'none' }} />
+      <div className="grow">
+        <div className="b8">Gabung {myShoots.length} shooting jadi satu sesi?</div>
+        <div className="small b8 muted2">{shootTimes.join(', ')} → semua jam {shootTimes.sort()[0]}. Cukup warm-up sekali.</div>
+      </div>
+      <button className="btn btn-ink btn-sm" onClick={async () => {
+        const at = shootTimes.sort()[0];
+        const before = myShoots.map((r) => ({ id: r.task_id, t: taskOf(r.task_id)?.shoot_time || null }));
+        for (const r of myShoots) await updateTask(r.task_id, { shoot_time: at });
+        toast('Shooting digabung jam ' + at, async () => { for (const b of before) await updateTask(b.id, { shoot_time: b.t }); });
+      }}>Gabung</button>
+    </div>
+  );
+
+  const quick = (
+    <div className="row" style={{ gap: 8 }}>
+      {v2 && <button className="btn btn-ghost grow" onClick={() => open({ kind: 'ideas' })}><Icon name="bulb" size={16} />Ide{ideas.filter((i) => !i.used_task_id).length ? ' (' + ideas.filter((i) => !i.used_task_id).length + ')' : ''}</button>}
+      <button className="btn btn-ghost grow" onClick={() => app.setTab('stats')}><Icon name="stats" size={16} />Statistik</button>
+      {isOwner && <button className="btn btn-ghost grow" onClick={() => open({ kind: 'report' })}><Icon name="doc" size={16} />Laporan</button>}
+    </div>
+  );
+
   const flexSec = flex.length > 0 && (
     <section>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
@@ -261,10 +310,14 @@ export default function Home() {
       <div>
         {promptBar}
         {inboxCards}
+        {endingSec}
         {hero}
         {mini}
+        {quick}
+        {batchSec}
         {partnerCard}
         {!isOwner && timeline}
+        {waitingSec}
         {overdueSec}
       </div>
       <div>

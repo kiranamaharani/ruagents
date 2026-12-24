@@ -7,6 +7,7 @@ type Ctx = {
   people?: { name: string }[];
   brands?: { id: string; name: string; status: string; talent?: string | null; creator?: string | null; uploader?: string | null }[];
   tasks?: { id: string; title: string; brand: string; date: string; status: string; creator?: string | null; talent?: string | null; uploader?: string | null }[];
+  earn?: { usd_rate?: number; brands: { id: string; name: string; amount: number; currency: 'USD' | 'IDR'; status: string; owner?: string | null }[] };
 };
 type Act = Record<string, unknown> & { type: string };
 type Plan = { reply: string; actions: Act[] };
@@ -210,6 +211,82 @@ function roleChange(ctx: Ctx, t: string, today: string): Plan | null {
   return { reply: `Oke, ${said.join(', ')} sekarang ${desc}. Tugas yang belum beres ikut diupdate.`, actions: acts };
 }
 
+// ---------------- duit ----------------
+type EarnB = NonNullable<Ctx['earn']>['brands'][number];
+function findEarn(ctx: Ctx, t: string): EarnB | undefined {
+  const list = ctx.earn?.brands || [];
+  const hit = list.filter((b) => {
+    const n = norm(b.name).trim();
+    const parts = n.split(' ').filter((w) => w.length >= 3 && !['dan', 'and'].includes(w));
+    return t.includes(' ' + n + ' ') || parts.some((w) => t.includes(' ' + w + ' '));
+  });
+  return hit.sort((a, b) => b.name.length - a.name.length)[0];
+}
+/** "$120", "120 usd", "500rb", "1,2jt", "rp 750.000" */
+function parseMoney(raw: string): { n: number; cur: 'USD' | 'IDR' } | null {
+  const x = raw.toLowerCase();
+  let m = x.match(/\$\s?(\d[\d.,]*)/) || x.match(/(\d[\d.,]*)\s?(usd|dolar|dollar|\$)/);
+  if (m) { const v = m[1].replace(/,(?=\d{3}\b)/g, '').replace(',', '.'); return { n: Math.round(parseFloat(v) * 100) / 100, cur: 'USD' }; }
+  m = x.match(/(\d+(?:[.,]\d+)?)\s?(rb|ribu|k|jt|juta)\b/);
+  if (m) return { n: Math.round(parseFloat(m[1].replace(',', '.')) * (/jt|juta/.test(m[2]) ? 1e6 : 1e3)), cur: 'IDR' };
+  m = x.match(/rp\.?\s?(\d[\d.,]*)/) || x.match(/(\d[\d.,]*)\s?(idr|rupiah)/);
+  if (m) return { n: +m[1].replace(/[.,]/g, ''), cur: 'IDR' };
+  return null;
+}
+const EARN_WORD = /\b(masuk|transfer|tf|dibayar|bayar|cair|fee|income|dapet|dapat|terima|pending|frozen|nyangkut|ketahan|gaji|payout)\b/;
+const earnStatusOf = (t: string): 'masuk' | 'pending' | 'frozen' | undefined => (/\b(frozen|beku|ketahan|nyangkut)\b/.test(t) ? 'frozen' : /\b(pending|belum cair|nunggu cair|belum masuk)\b/.test(t) ? 'pending' : /\b(cair|masuk|transfer|tf|dibayar|lunas)\b/.test(t) ? 'masuk' : undefined);
+
+function moneyPlan(ctx: Ctx, text: string): Plan | null {
+  if (!ctx.earn) return null;
+  const t = norm(text);
+  // kurs
+  const k = text.toLowerCase().match(/kurs[^0-9]*(\d[\d.,]*)/);
+  if (k && /\bkurs\b/.test(t)) {
+    const n = +k[1].replace(/[.,]/g, '');
+    if (n > 1000) return { reply: `Oke, kurs jadi Rp${n.toLocaleString('id-ID')} per USD.`, actions: [{ type: 'set_rate', rate: n }] };
+  }
+  const segs = text.split(/,(?!\d)|;|\bterus\b|\blalu\b|\bsama\b(?= [a-z]+ (?:masuk|pending|cair))|\bdan\b/i).map((x) => x.trim()).filter(Boolean);
+  const acts: Act[] = [];
+  const said: string[] = [];
+  let last: EarnB | undefined;
+  for (const seg of segs) {
+    const st = norm(seg);
+    const e = findEarn(ctx, st) || (parseMoney(seg) && last);
+    const amt = parseMoney(seg);
+    if (!e) continue;
+    last = e;
+    const status = earnStatusOf(st);
+    if (amt && (EARN_WORD.test(st) || EARN_WORD.test(t))) {
+      acts.push({ type: 'add_income', earn_id: e.id, amount: amt.n, currency: amt.cur, ...(status && status !== e.status ? { earn_status: status } : {}) });
+      said.push(`${e.name} +${amt.cur === 'USD' ? '$' + amt.n : 'Rp' + amt.n.toLocaleString('id-ID')}${status && status !== 'masuk' ? ' (' + status + ')' : ''}`);
+    } else if (!amt && status && status !== e.status && /\b(udah|sudah|udh|jadi|status|lagi|masih)\b/.test(st)) {
+      acts.push({ type: 'update_earn_brand', earn_id: e.id, earn_status: status });
+      said.push(`${e.name} jadi ${status}`);
+    }
+  }
+  if (acts.length) return { reply: `Oke, ${acts.length === 1 ? '' : acts.length + ' catatan: '}${said.join(', ')}.`, actions: acts };
+  if (last && earnStatusOf(t) && earnStatusOf(t) === last.status && !parseMoney(text)) return { reply: `${last.name} statusnya udah ${last.status} kok.`, actions: [] };
+  // brand duit baru: "tambah brand duit Misterbrewok $200"
+  const nb = text.match(/(?:brand|klien|client)\s+(?:duit|baru di duit|baru)?\s*([A-Za-z0-9&.'\- ]+?)\s*(?:\$|\d|rp|$)/i);
+  if (nb && /\b(duit|income|earning|fee)\b/.test(t) && /\b(tambah|tambahin|bikin|catat|baru)\b/.test(t)) {
+    const name = nb[1].replace(/^(duit|baru)\s+/i, '').trim();
+    const amt = parseMoney(text);
+    if (name) return { reply: `Oke, ${name} aku tambahin ke tab Duit.`, actions: [{ type: 'create_earn_brand', name: name.replace(/\b\w/g, (c) => c.toUpperCase()), amount: amt?.n || 0, currency: amt?.cur || 'USD', earn_status: earnStatusOf(t) || 'masuk' }] };
+  }
+  return null;
+}
+
+// ---------------- tahapan ----------------
+const STAGE_WORDS: [string, RegExp][] = [
+  ['brand_review', /\b(approval brand|nunggu brand|nunggu approval|dikirim ke brand|kirim ke brand|ke klien|review brand|di ?review brand|nunggu klien|acc brand)\b/],
+  ['revision', /\b(revisi|direvisi|minta revisi|ada revisi)\b/],
+  ['review', /\b(review kira|dicek kira|cek kira|review internal|lagi review|direview|review)\b/],
+  ['script', /\b(script|naskah|nulis script|bikin script|draft|ngedraft)\b/],
+  ['shooting', /\b(lagi shooting|lagi syuting|syuting|shooting)\b/],
+  ['edit', /\b(lagi edit|lagi ngedit|editing|ngedit|diedit)\b/],
+  ['upload', /\b(siap upload|tinggal upload|siap post)\b/]
+];
+
 // ---------------- rencana ----------------
 export function simplePlan(text: string, ctx: Ctx): Plan | null {
   const t = norm(text);
@@ -222,6 +299,31 @@ export function simplePlan(text: string, ctx: Ctx): Plan | null {
     const b = findBrands(ctx, t, ['active', 'archived'])[0];
     const n = (ctx.tasks || []).filter((x) => x.status === 'overdue' && (!b || x.brand === b.name)).length;
     return { reply: n ? `Oke, ${n} tugas overdue${b ? ' ' + b.name : ''} bakal aku hapus.` : 'Nggak ada tugas overdue, aman!', actions: n ? [{ type: 'clear_overdue', ...(b ? { brand_id: b.id } : {}) }] : [] };
+  }
+
+  // 0b) Bank ide
+  const idea = text.match(/^\s*(?:tolong\s+)?(?:catat|catet|simpen|simpan|tulis|tambah|tambahin)?\s*ide(?:\s+konten)?\s*[:\-]\s*(.+)$/i) || text.match(/^\s*(?:catat|catet|simpen|simpan)\s+ide\s+(.+)$/i);
+  if (idea) {
+    const b = findBrands(ctx, norm(idea[1]))[0];
+    return { reply: 'Oke, ide aku catat di bank ide.', actions: [{ type: 'add_idea', title: idea[1].trim().replace(/^./, (c) => c.toUpperCase()), ...(b ? { brand_id: b.id } : {}) }] };
+  }
+
+  // 0c) Duit
+  const mp = moneyPlan(ctx, text);
+  if (mp) return mp;
+
+  // 0d) Skip tugas
+  if (/\b(skip|skipin|lewatin|lewati)\b/.test(t) && !/\bskip otomatis\b/.test(t)) {
+    const l = findTasks(ctx, t, today, { allowAll: true, openOnly: true });
+    if (l.length) return { reply: `Oke, ${l.length === 1 ? l[0].title : l.length + ' tugas'} aku skip. Tetap kecatat di statistik.`, actions: l.map((x) => ({ type: 'skip_task', task_id: x.id })) };
+  }
+
+  // 0e) Tahapan konten
+  const stageHit = STAGE_WORDS.find(([, re]) => re.test(t));
+  if (stageHit && stageHit[0] !== 'upload' && !/\b(bikin|buat|tambah|tambahin) (tugas|task)\b/.test(t) && !/\b(ingetin|remind|kabarin)\b/.test(t)) {
+    const l = findTasks(ctx, t, today, { allowAll: true, openOnly: true });
+    const label: Record<string, string> = { script: 'script', shooting: 'shooting', edit: 'editing', review: 'review Kira', brand_review: 'nunggu approval brand', revision: 'revisi' };
+    if (l.length) return { reply: `Oke, ${l.length === 1 ? l[0].title : l.length + ' tugas'} → ${label[stageHit[0]]}.`, actions: l.map((x) => ({ type: 'set_stage', task_id: x.id, stage: stageHit[0] })) };
   }
 
   // 1) Reminder ke orang
@@ -269,7 +371,7 @@ export function simplePlan(text: string, ctx: Ctx): Plan | null {
   }
 
   // 4) Lepas brand dari board (deal selesai)
-  const archiveVerb = /\b(apus|hapus|lepas|buang|keluarin|arsip|arsipin|ilangin)\b/.test(t) && / (board|brand|dari list|list) /.test(t);
+  const archiveVerb = /\b(apus|hapus|lepas|buang|keluarin|arsip|arsipin|ilangin)\b/.test(t) && !/\b(talent|uploader|upload|ide|link|catatan)\b/.test(t);
   const dealDone = /\b(kelar|selesai|putus|udahan|berhenti|stop|abis|habis)\b/.test(t) && /\b(deal|kontrak|kerja ?sama|collab|kolab|brand|endorse|sama|sm)\b/.test(t) && !/ (hari ini|post|konten|tugas) /.test(t);
   if ((archiveVerb || dealDone) && !taskWords) {
     const hits = findBrands(ctx, t);
@@ -316,7 +418,10 @@ export function simplePlan(text: string, ctx: Ctx): Plan | null {
   if (urls.length) {
     const l = findTasks(ctx, t, today);
     if (l.length === 1) {
-      const field = /\b(publish|published|live|postingan|link post|ig|tiktok|instagram|youtube)\b/.test(t) && !/drive/.test(t) ? 'published_url' : /\b(ref|referensi|contoh|inspirasi)\b/.test(t) ? 'reference_url' : 'drive_url';
+      const u = (urls[0] || '').toLowerCase();
+      const field = /drive\.google|\bdrive\b/.test(t + u) ? 'drive_url'
+        : /tiktok/.test(t + u) ? 'tiktok_url' : /\b(ig|instagram|reels)\b/.test(t) || /instagram\.com/.test(u) ? 'instagram_url' : /youtube|youtu\.be|\byt\b|shorts/.test(t + u) ? 'youtube_url'
+        : /\b(ref|referensi|contoh|inspirasi)\b/.test(t) ? 'reference_url' : /\b(publish|published|live|postingan|link post)\b/.test(t) ? 'published_url' : 'drive_url';
       return { reply: `Oke, link aku simpen di ${l[0].title}.`, actions: [{ type: 'update_task', task_id: l[0].id, [field]: urls[0] }] };
     }
   }

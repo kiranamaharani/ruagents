@@ -3,7 +3,8 @@
 import type { Store } from './store';
 import type { Brand, Task } from './types';
 import { addDays, dayOfWeek, fmtShort, hm, monthStart, relDay, tsDate, weekStart } from './date';
-import { isOverdue, scheduleLabel, weekQuota } from './derive';
+import { STAGE_LABEL, isOverdue, scheduleLabel, weekQuota } from './derive';
+import { EARN_LABEL, filterHistory, money, rp, toIdr, totals, type Period } from './money';
 
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const STATUS: Record<string, string> = { todo: 'belum', in_progress: 'lagi dikerjain', ready: 'siap upload', done: 'beres' };
@@ -16,7 +17,7 @@ const plural = (n: number, w: string) => `${n} ${w}`;
 // Perintah (ubah data) dibiarkan ke perencana aksi, bukan dijawab di sini
 const ACTION = /\b(hapus|apus|buang|bersihin|tambah|tambahin|bikin|buat|deal|ubah|ganti|jadiin|tandain|tandai|ingetin|ingatkan|pindah|pindahin|geser|balikin|aktifin|lepas|arsip|kirim|set|atur)\b/;
 // kata kerja status/peran: kalimat begini perintah, bukan pertanyaan
-const DOING = /\b(jadi|jd|udah|udh|sudah|beres|done|selesai|kelar|dikerjain|ngerjain|siap upload|ready|talent|uploader|ingetin|remind|kabarin|bilangin|link|catatan)\b|https?:/;
+const DOING = /\b(jadi|jd|udah|udh|sudah|beres|done|selesai|kelar|dikerjain|ngerjain|siap upload|ready|talent|uploader|ingetin|remind|kabarin|bilangin|link|catatan|dikirim|kirim|review|direview|revisi|approval|skip|skipin|masuk|transfer|tf|dibayar|cair|pending|frozen|ide|catat|kurs)\b|https?:/;
 const QUESTION = /(\?|\b(apa|apa aja|apa saja|apaan|berapa|gimana|bagaimana|mana|kapan|siapa|kasi tau|kasih tau|kasitau|tunjukin|tampilin|liat|lihat|cek|show|list|daftar|rekap|ringkas|riwayat|history|histori|statistik|stats|progress|progres|performa|laporan|report|ngapain|ada apa|kegiatan|agenda|jadwal)\b)/;
 
 function findBrands(s: Store, t: string): Brand[] {
@@ -176,12 +177,61 @@ function dayAnswer(s: Store, day: string, d: string, label: string, personId?: s
   return lines.join('\n');
 }
 
+function moneyAnswer(s: Store, t: string, day: string): string | null {
+  if (!s.v2) return 'Tab Duit butuh update database v2 dulu.';
+  const person = s.profiles.find((x) => t.includes(' ' + x.name.toLowerCase() + ' '));
+  const owner = person?.id || (/\b(gw|gue|aku|saya)\b/.test(t) && !/\b(kita|berdua)\b/.test(t) ? s.me?.id : undefined);
+  const period: Period = / bulan (lalu|kemarin) /.test(t) ? 'prev' : / bulan ini /.test(t) ? 'month' : / 30 hari /.test(t) ? '30d' : 'all';
+  const eb = s.earnBrands.find((b) => { const n = norm(b.name).trim(); return t.includes(' ' + n + ' ') || n.split(' ').some((w) => w.length >= 4 && t.includes(' ' + w + ' ')); });
+  const fmt = (n: number, c: 'USD' | 'IDR') => money(n, c) + (c === 'USD' ? ' (± ' + rp(toIdr(n, 'USD', s.usdRate)) + ')' : '');
+  if (eb) {
+    const h = s.earnHistory.filter((x) => x.earn_brand_id === eb.id);
+    const last = h[0];
+    return [`${eb.name}: ${fmt(eb.amount, eb.currency)} · ${EARN_LABEL[eb.status]}`, last ? `Terakhir: ${last.amount < 0 ? '−' : '+'}${money(Math.abs(last.amount), last.currency)} ${relDay(last.created_at.slice(0, 10)).toLowerCase()}` : ''].filter(Boolean).join('\n');
+  }
+  const f = { owner: owner || 'all', status: 'all' as const, currency: 'all' as const, period };
+  const list = s.earnBrands.filter((b) => !owner || b.owner_id === owner);
+  const tt = totals(list, s.usdRate);
+  const who = owner ? ' ' + (s.profiles.find((x) => x.id === owner)?.name || '') : '';
+  if (/\b(pending|frozen|belum cair|nyangkut)\b/.test(t)) {
+    const hold = list.filter((b) => b.status !== 'masuk');
+    if (!hold.length) return 'Nggak ada yang pending atau frozen, semua udah cair. 🎉';
+    return [`Belum cair${who}: ${rp(tt.hold)}`, ...hold.map((b) => `• ${b.name} · ${money(b.amount, b.currency)} · ${EARN_LABEL[b.status]}`)].join('\n');
+  }
+  const lines: string[] = [];
+  if (period === 'all') {
+    lines.push(`Sudah masuk${who}: ${rp(tt.masuk)} (${money(tt.masukUsd, 'USD')} + ${rp(tt.masukIdr)})`);
+    if (tt.hold) lines.push(`Belum cair: ${rp(tt.hold)}`);
+  } else {
+    const hist = filterHistory(s.earnHistory, s.earnBrands, f, day).filter((h) => (h.status || 'masuk') === 'masuk');
+    const sum = hist.reduce((a, h) => a + toIdr(h.amount, h.currency, s.usdRate), 0);
+    lines.push(`Masuk${who} ${period === 'prev' ? 'bulan lalu' : period === 'month' ? 'bulan ini' : '30 hari terakhir'}: ${rp(sum)} dari ${hist.length} catatan`);
+  }
+  const top = [...list].sort((a, b) => toIdr(b.amount, b.currency, s.usdRate) - toIdr(a.amount, a.currency, s.usdRate)).slice(0, 5);
+  if (top.length) lines.push('', 'Terbesar:', ...top.map((b) => `• ${b.name} · ${money(b.amount, b.currency)}`));
+  lines.push('', `Kurs ${rp(s.usdRate)}/USD`);
+  return lines.join('\n');
+}
+
 export function localAnswer(s: Store, text: string): string | null {
   const t = norm(text);
   const strongQ = /\?/.test(text) || /\b(apa|apa aja|apaan|berapa|gimana|bagaimana|kapan|siapa|ngapain|mana aja|riwayat|history|histori|rekap|laporan|statistik|report)\b/.test(t) || /^ (kasi|kasih|tolong kasih) tau /.test(t);
   if ((ACTION.test(t) || DOING.test(t)) && !strongQ) return null;
   if (!QUESTION.test(t) && !/\b(brand|board|riwayat|history|overdue|telat|tugas|jadwal)\b/.test(t)) return null;
   const day = s.day;
+  // duit
+  const moneyWord = /\b(duit|uang|income|pendapatan|penghasilan|earning|earnings|cuan|fee|gaji|kurs|belum cair|pending|frozen|nyangkut)\b/.test(t) || /\b(masuk|dapet|dapat) berapa\b/.test(t);
+  if (moneyWord && strongQ) return moneyAnswer(s, t, day);
+  // ide & tahapan
+  if (/\b(ide|ideas)\b/.test(t) && strongQ && s.v2) {
+    const open = s.ideas.filter((i) => !i.used_task_id);
+    return open.length ? [`Ada ${open.length} ide:`, ...open.slice(0, 15).map((i) => `• ${i.title}${i.brand_id ? ' · ' + bname(s, i.brand_id) : ''}`)].join('\n') : 'Bank ide masih kosong. Ketik "catat ide: …" buat nambah.';
+  }
+  if (/\b(approval|nunggu brand|revisi|review)\b/.test(t) && strongQ && s.v2) {
+    const st = /revisi/.test(t) ? 'revision' : /review kira|review internal/.test(t) ? 'review' : 'brand_review';
+    const l = s.tasks.filter((x) => x.stage === st && x.status !== 'done' && x.status !== 'skipped');
+    return l.length ? [`${STAGE_LABEL[st as 'review']} (${l.length}):`, ...l.map((x) => `• ${x.title} · ${relDay(x.date).toLowerCase()}${x.revisions ? ' · revisi ' + x.revisions + 'x' : ''}`)].join('\n') : `Nggak ada konten di tahap ${STAGE_LABEL[st as 'review'].toLowerCase()}.`;
+  }
   const brands = findBrands(s, t);
   const p = period(t, day);
   const person = s.profiles.find((x) => t.includes(' ' + x.name.toLowerCase() + ' ') && x.id !== s.me?.id);

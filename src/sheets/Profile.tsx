@@ -15,7 +15,7 @@ const REM: [ReminderKey, string, string][] = [
 ];
 
 export default function ProfileSheet() {
-  const { me, isOwner, close, open, updateProfile, toast } = useApp();
+  const { me, isOwner, close, open, updateProfile, toast, v2, trash } = useApp();
   const [ps, setPs] = useState<PushState | 'loading'>('loading');
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<ServerTest | 'loading' | null>(null);
@@ -106,10 +106,25 @@ export default function ProfileSheet() {
           </select>
         </label>
       </div>
-      <div className="tiny b8 muted" style={{ marginTop: 6 }}>Warm-up berlaku untuk jadwal shooting yang baru dibuat/diubah.</div>
+      {v2 && (
+        <div className="cols2" style={{ marginTop: 10 }}>
+          <label className="label" style={{ margin: 0 }}>Draft sebelum shooting
+            <select className="input" style={{ marginTop: 6 }} value={me!.draft_minutes ?? 120} onChange={(e) => updateProfile({ draft_minutes: Number(e.target.value) })}>
+              {[30, 60, 90, 120, 180, 240].map((n) => <option key={n} value={n}>{n >= 60 ? n / 60 + ' jam' : n + ' menit'}</option>)}
+            </select>
+          </label>
+          <label className="label" style={{ margin: 0 }}>Edit setelah shooting
+            <select className="input" style={{ marginTop: 6 }} value={me!.edit_minutes ?? 60} onChange={(e) => updateProfile({ edit_minutes: Number(e.target.value) })}>
+              {[15, 30, 60, 90, 120, 180].map((n) => <option key={n} value={n}>{n >= 60 ? n / 60 + ' jam' : n + ' menit'}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+      <div className="tiny b8 muted" style={{ marginTop: 6 }}>Timeline (Draft → Warm-up → Shooting → Edit → Upload) berlaku untuk jadwal shooting yang baru dibuat/diubah.</div>
 
       <div className="list" style={{ marginTop: 16 }}>
         <button className="btn btn-ghost btn-block" onClick={() => open({ kind: 'brands' })}><Icon name="tag" size={16} />{isOwner ? 'Kelola brand' : 'Lihat brand'}</button>
+        {v2 && <button className="btn btn-ghost btn-block" onClick={() => open({ kind: 'trash' })}><Icon name="trash" size={16} />Tempat sampah{trash.length ? ' (' + trash.length + ')' : ''}</button>}
         <button className="btn btn-soft btn-block" onClick={() => sb.auth.signOut()}><Icon name="out" size={16} />Keluar</button>
       </div>
     </Sheet>

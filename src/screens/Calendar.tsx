@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useApp } from '../ctx';
 import { Icon } from '../components/Art';
 import { HARI_PENDEK, addDays, fmtLong, fmtShort, hm, monthName, monthStart, tsDate, tsHM, weekStart } from '../lib/date';
-import { KIND_LABEL, brandLook, effStatus, involves, STATUS_LABEL, weekQuota, whoLabel, roleLabel } from '../lib/derive';
+import { KIND_LABEL, KIND_ROLE, brandLook, effStatus, involves, STATUS_LABEL, weekQuota, whoLabel, roleLabel } from '../lib/derive';
 import type { Task } from '../lib/types';
 
 type View = 'day' | 'week' | 'month';
@@ -52,7 +52,7 @@ export default function Calendar() {
     ...reminders.filter((r) => tsDate(r.remind_at) === sel && (isOwner || r.person_id === me!.id)).map((r) => {
       const t = tasks.find((x) => x.id === r.task_id);
       const who = profiles.find((p) => p.id === r.person_id)?.name;
-      return { key: r.id, time: tsHM(r.remind_at), title: KIND_LABEL[r.kind] + (isOwner && who ? ' · ' + who : ''), sub: 'Talent · ' + (t?.title || ''), bg: 'var(--soft)', id: r.task_id };
+      return { key: r.id, time: tsHM(r.remind_at), title: KIND_LABEL[r.kind] + (isOwner && who ? ' · ' + who : ''), sub: KIND_ROLE[r.kind] + ' · ' + (t?.title || ''), bg: 'var(--soft)', id: r.task_id };
     })
   ].sort((a, b) => a.time.localeCompare(b.time));
 

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Store } from './lib/store';
 
-export type Tab = 'home' | 'tasks' | 'cal' | 'stats';
+export type Tab = 'home' | 'tasks' | 'cal' | 'stats' | 'money';
 export type SheetState =
   | { kind: 'detail'; id: string }
   | { kind: 'new'; date?: string }
@@ -11,6 +11,13 @@ export type SheetState =
   | { kind: 'brandForm'; id?: string }
   | { kind: 'profile' }
   | { kind: 'ai'; text?: string }
+  | { kind: 'ideas' }
+  | { kind: 'trash' }
+  | { kind: 'report'; brandId?: string; month?: string }
+  | { kind: 'earn'; id: string }
+  | { kind: 'earnForm'; id?: string }
+  | { kind: 'income'; id?: string }
+  | { kind: 'rate' }
   | null;
 
 export interface AppCtx extends Store {
@@ -19,7 +26,7 @@ export interface AppCtx extends Store {
   sheet: SheetState;
   open: (s: SheetState) => void;
   close: () => void;
-  toast: (msg: string) => void;
+  toast: (msg: string, undo?: () => unknown) => void;
   isOwner: boolean;
 }
 

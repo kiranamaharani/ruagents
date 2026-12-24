@@ -61,6 +61,8 @@ export default function Stats() {
             ))}
           </div>
 
+          {s.skipped > 0 && <div className="tile small b8" style={{ background: 'var(--soft2)' }}>{s.skipped} slot konten di-skip bulan ini (kelewat, otomatis nggak numpuk di Overdue).</div>}
+
           <div className="card" style={{ borderRadius: 26, padding: 16 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}><span className="h2" style={{ fontSize: 17 }}>Produksi mingguan</span><span className="tiny b8 muted">target min. {s.weekTarget}</span></div>
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height: 150, marginTop: 12, position: 'relative' }}>

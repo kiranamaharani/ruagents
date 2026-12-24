@@ -3,11 +3,16 @@ import { useApp } from '../ctx';
 import { Sheet, StatusPill } from '../components/ui';
 import { Avatar, Icon } from '../components/Art';
 import TaskFields, { type Draft } from './TaskFields';
-import { KIND_LABEL, brandLook, brandOf, effStatus } from '../lib/derive';
+import { KIND_LABEL, KIND_ROLE, STAGES, brandLook, brandOf, effStatus, stageStatus } from '../lib/derive';
+import type { Platform, Stage } from '../lib/types';
+
+const PLATFORMS: [Platform, string][] = [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['other', 'Lainnya']];
+const BRIEF: [string, string][] = [['format', 'Format'], ['cta', 'CTA'], ['hashtags', 'Hashtag'], ['mentions', 'Mention'], ['dos', 'Do'], ['donts', "Don't"], ['notes', 'Catatan']];
 import { addDays, fmtLong, hm, relDay, tsHM } from '../lib/date';
 
 export default function TaskDetail({ id }: { id: string }) {
-  const { tasks, brands, profiles, reminders, me, other, isOwner, day, close, open, toggleDone, updateTask, deleteTask, toast } = useApp();
+  const { tasks, brands, profiles, reminders, me, other, isOwner, day, close, open, toggleDone, updateTask, deleteTask, restoreTasks, toast, v2 } = useApp();
+  const [linkEdit, setLinkEdit] = useState<{ k: Platform; v: string } | null>(null);
   const t = tasks.find((x) => x.id === id);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -38,6 +43,21 @@ export default function TaskDetail({ id }: { id: string }) {
     if (Object.keys(patch).length && (await updateTask(t.id, patch))) toast('Tersimpan');
     setBusy(false); setEdit(false);
   };
+  const setStage = async (k: Stage) => {
+    const next = t.stage === k ? null : k;
+    const patch: any = { stage: next, status: stageStatus(next) };
+    if (next === 'revision' && t.stage !== 'revision') patch.revisions = (t.revisions || 0) + 1;
+    await updateTask(t.id, patch);
+  };
+  const saveLink = async () => {
+    if (!linkEdit) return;
+    const links = { ...(t.links || {}), [linkEdit.k]: linkEdit.v.trim() };
+    if (!linkEdit.v.trim()) delete (links as any)[linkEdit.k];
+    if (await updateTask(t.id, { links })) toast('Link tersimpan');
+    setLinkEdit(null);
+  };
+  const brief = BRIEF.filter(([k]) => (brand?.brief as any)?.[k]?.trim());
+  const byPerson = Array.from(new Set(rems.map((r) => r.person_id)));
   const linkRow = (label: string, url: string) => (
     <div className="row card" style={{ padding: '10px 12px', borderRadius: 16 }}>
       <Icon name="link" size={16} color="#6E6384" />
@@ -61,6 +81,35 @@ export default function TaskDetail({ id }: { id: string }) {
 
       {!edit && (
         <>
+          {v2 && t.status !== 'skipped' && (
+            <div className="card" style={{ marginTop: 10, borderRadius: 18, padding: 12 }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <div className="tiny b8 muted">TAHAPAN KONTEN</div>
+                {(t.revisions || 0) > 0 && <span className="pill" style={{ background: '#FBEFB8', color: '#7A5A00' }}>Revisi {t.revisions}x</span>}
+              </div>
+              <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+                {STAGES.map((x, i) => {
+                  const on = t.stage === x.k;
+                  const past = t.stage ? STAGES.findIndex((y) => y.k === t.stage) > i : false;
+                  return (
+                    <button key={x.k} className="pill" onClick={() => setStage(x.k)} aria-pressed={on}
+                      style={{ border: on ? '2px solid var(--ink)' : '1.5px solid var(--line)', background: on ? 'var(--lime)' : past ? 'var(--lime-soft)' : '#fff', fontSize: 12, padding: '6px 10px', cursor: 'pointer' }}>
+                      {past ? '✓ ' : ''}{x.l}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="tiny b8 muted" style={{ marginTop: 6 }}>Tap tahap yang lagi jalan. Masuk "Revisi" otomatis nambah hitungan revisi.</div>
+            </div>
+          )}
+          {brief.length > 0 && (
+            <div style={{ marginTop: 8, borderRadius: 18, padding: 12, background: b.bg }}>
+              <div className="tiny b8" style={{ color: b.ink }}>BRIEF {b.name.toUpperCase()}</div>
+              <div className="col" style={{ gap: 4, marginTop: 6 }}>
+                {brief.map(([k, l]) => <div key={k} className="small" style={{ fontWeight: 700 }}><b>{l}:</b> {(brand!.brief as any)[k]}</div>)}
+              </div>
+            </div>
+          )}
           <div className="cols3" style={{ marginTop: 10, gap: 8 }}>
             {([['Creator', t.creator_id], ['Talent', t.talent_id], ['Uploader', t.uploader_id]] as const).map(([r, pid]) => {
               const p = person(pid);
@@ -80,33 +129,63 @@ export default function TaskDetail({ id }: { id: string }) {
           <div className="list" style={{ marginTop: 8, gap: 6 }}>
             {linkRow('Google Drive', t.drive_url)}
             {linkRow('Referensi', t.reference_url)}
-            {linkRow('Published', t.published_url)}
+            {!v2 && linkRow('Published', t.published_url)}
           </div>
-          {rems.length > 0 && (
-            <div style={{ background: 'var(--soft)', borderRadius: 18, padding: 12, marginTop: 8 }}>
-              <div className="tiny b8" style={{ color: '#7A3A66' }}>REMINDER TALENT (OTOMATIS) · {person(rems[0].person_id)?.name}</div>
-              <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
-                {rems.map((r) => <span key={r.id} className="pill" style={{ background: 'var(--bg)', fontSize: 12, padding: '4px 10px', textDecoration: r.done ? 'line-through' : 'none' }}>{tsHM(r.remind_at)} · {KIND_LABEL[r.kind]}</span>)}
+          {v2 && (
+            <div className="card" style={{ marginTop: 8, borderRadius: 18, padding: 12 }}>
+              <div className="tiny b8 muted">LINK POSTINGAN</div>
+              {t.published_url && !t.links?.instagram && !t.links?.tiktok && <div className="small b8 ell" style={{ marginTop: 6 }}>{t.published_url}</div>}
+              <div className="col" style={{ gap: 6, marginTop: 6 }}>
+                {PLATFORMS.map(([k, l]) => {
+                  const url = t.links?.[k] || '';
+                  if (linkEdit?.k === k) return (
+                    <div key={k} className="row" style={{ gap: 6 }}>
+                      <input className="input grow" autoFocus placeholder={'Link ' + l} value={linkEdit.v} onChange={(e) => setLinkEdit({ k, v: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveLink()} />
+                      <button className="btn btn-lime btn-sm" onClick={saveLink}>Simpan</button>
+                    </div>
+                  );
+                  return (
+                    <div key={k} className="row" style={{ gap: 8 }}>
+                      <span className="small b8 none" style={{ width: 80 }}>{l}</span>
+                      {url ? <a className="grow ell b8 small" href={/^https?:\/\//.test(url) ? url : 'https://' + url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a> : <span className="grow small muted b8">—</span>}
+                      <button className="link-btn small b8" onClick={() => setLinkEdit({ k, v: url })}>{url ? 'Ubah' : '+ Link'}</button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
+          {rems.length > 0 && (
+            <div style={{ background: 'var(--soft)', borderRadius: 18, padding: 12, marginTop: 8 }}>
+              <div className="tiny b8" style={{ color: '#7A3A66' }}>TIMELINE OTOMATIS</div>
+              {byPerson.map((pid) => (
+                <div key={pid} style={{ marginTop: 6 }}>
+                  <div className="tiny b8 muted2">{person(pid)?.name}</div>
+                  <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>
+                    {rems.filter((r) => r.person_id === pid).map((r) => <span key={r.id} title={KIND_ROLE[r.kind]} className="pill" style={{ background: 'var(--bg)', fontSize: 12, padding: '4px 10px', textDecoration: r.done ? 'line-through' : 'none' }}>{tsHM(r.remind_at)} · {KIND_LABEL[r.kind]}</span>)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="row" style={{ marginTop: 12, gap: 8 }}>
-            <button className="btn btn-ink grow" style={{ height: 50, borderRadius: 16 }} onClick={() => toggleDone(t)}>{t.status === 'done' ? 'Batal selesai' : 'Tandai selesai'}</button>
+            <button className="btn btn-ink grow" style={{ height: 50, borderRadius: 16 }} onClick={() => (t.status === 'skipped' ? updateTask(t.id, { status: 'todo' }) : toggleDone(t))}>{t.status === 'done' ? 'Batal selesai' : t.status === 'skipped' ? 'Batal skip' : 'Tandai selesai'}</button>
             <button className="btn btn-ghost" style={{ height: 50, borderRadius: 16 }} onClick={startEdit}><Icon name="edit" size={16} />Edit</button>
           </div>
           <div className="row wrap" style={{ marginTop: 8, gap: 8 }}>
             {t.date !== day && <button className="btn btn-ghost btn-sm grow" onClick={() => updateTask(t.id, { date: day, ...(t.due_date < day ? { due_date: day } : {}) })}>Pindah ke hari ini</button>}
             <button className="btn btn-ghost btn-sm grow" onClick={() => { const d = addDays(t.date < day ? day : t.date, 1); updateTask(t.id, { date: d, ...(t.due_date < d ? { due_date: d } : {}) }); close(); toast('Dipindah ke ' + relDay(d).toLowerCase()); }}>Pindah ke besok</button>
+            {v2 && t.status !== 'done' && t.status !== 'skipped' && <button className="btn btn-ghost btn-sm grow" onClick={async () => { if (await updateTask(t.id, { status: 'skipped' })) { close(); toast('Di-skip', () => updateTask(t.id, { status: 'todo' })); } }}>Skip</button>}
           </div>
           {other && (
             <button className="btn btn-lime btn-block" style={{ marginTop: 8 }} onClick={() => open({ kind: 'remind', taskId: t.id })}><Icon name="send" size={16} stroke={2.4} />Kirim reminder ke {other.name}</button>
           )}
           {canDelete && (confirmDel ? (
             <div style={{ marginTop: 10, background: '#FFF0F0', borderRadius: 16, padding: 12 }}>
-              <div className="small b8" style={{ color: '#7A1D22' }}>Hapus tugas ini permanen?{!t.is_custom ? ' Tugas otomatis yang dihapus tidak akan dibuat ulang untuk tanggal ini.' : ''}</div>
+              <div className="small b8" style={{ color: '#7A1D22' }}>{v2 ? 'Hapus tugas ini? Masuk tempat sampah 7 hari, bisa dibalikin.' : 'Hapus tugas ini permanen?'}{!t.is_custom ? ' Tugas otomatis yang dihapus tidak akan dibuat ulang untuk tanggal ini.' : ''}</div>
               <div className="row" style={{ marginTop: 8, gap: 6 }}>
                 <button className="btn btn-ghost btn-sm grow" onClick={() => setConfirmDel(false)}>Batal</button>
-                <button className="btn btn-red btn-sm grow" onClick={async () => { if (await deleteTask(t.id)) { close(); toast('Tugas dihapus'); } }}>Hapus</button>
+                <button className="btn btn-red btn-sm grow" onClick={async () => { if (await deleteTask(t.id)) { close(); toast('Tugas dihapus', v2 ? () => restoreTasks([t.id]) : undefined); } }}>Hapus</button>
               </div>
             </div>
           ) : (

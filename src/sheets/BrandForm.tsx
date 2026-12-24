@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import { useApp } from '../ctx';
-import { Chips, Sheet, Stepper } from '../components/ui';
+import { Chips, Sheet, Stepper, Switch } from '../components/ui';
 import { COLORS, initials, scheduleLabel } from '../lib/derive';
 import { hm } from '../lib/date';
-import type { Brand, Schedule } from '../lib/types';
+import type { Brand, BrandBrief, Schedule } from '../lib/types';
+
+const BRIEF_FIELDS: [keyof BrandBrief, string, string][] = [
+  ['format', 'Format', 'Reels 9:16, 30–45 detik'], ['cta', 'CTA', 'Download app, link di bio'], ['hashtags', 'Hashtag', '#ad #brandname'],
+  ['mentions', 'Mention / tag', '@brand'], ['dos', 'Do', 'Sebut fitur X di 5 detik pertama'], ['donts', "Don't", 'Jangan sebut kompetitor'], ['notes', 'Catatan lain', '']
+];
 
 export default function BrandForm({ id }: { id?: string }) {
-  const { brands, profiles, me, other, open, close, saveBrand, toast } = useApp();
+  const { brands, profiles, me, other, open, close, saveBrand, toast, v2 } = useApp();
   const existing = id ? brands.find((b) => b.id === id) : undefined;
   const [f, setF] = useState({
     name: existing?.name || '',
@@ -22,6 +27,9 @@ export default function BrandForm({ id }: { id?: string }) {
     default_shoot: existing?.default_shoot ? hm(existing.default_shoot) : '10:00',
     deal_until: existing?.deal_until || ''
   });
+  const [brief, setBrief] = useState<BrandBrief>(existing?.brief || {});
+  const [skip, setSkip] = useState<boolean>(existing?.skip_missed ?? true);
+  const [showBrief, setShowBrief] = useState(Object.values(existing?.brief || {}).some((x) => x));
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   const max = Math.max(f.target_min, f.target_max);
@@ -34,7 +42,8 @@ export default function BrandForm({ id }: { id?: string }) {
     const payload: Partial<Brand> = {
       ...f, name: f.name.trim(), target_max: max, deal_until: f.deal_until || null,
       default_shoot: f.default_talent ? f.default_shoot || null : null,
-      ...(existing ? {} : { sort: brands.length + 1 })
+      ...(existing ? {} : { sort: brands.length + 1 }),
+      ...(v2 ? { brief, skip_missed: skip } : {})
     };
     const b = await saveBrand(payload, id);
     setBusy(false);
@@ -45,7 +54,7 @@ export default function BrandForm({ id }: { id?: string }) {
   const preview = (f.schedule === 'daily'
     ? `Tiap jam 00:00 otomatis bikin ${f.target_min} tugas (${f.name.trim() || 'Brand'} – Post 1${f.target_min > 1 ? ' … Post ' + f.target_min : ''})${max > f.target_min ? ', sisanya opsional (tambah manual).' : '.'}`
     : `Tiap Senin bikin ${f.target_min} tugas, disebar dalam seminggu & deadline Minggu — boleh dikerjakan hari apa aja.`)
-    + (talentP ? ` ${talentP.name} talent → reminder Warm-up, Shooting${f.default_uploader === talentP.id ? ' & Upload' : ''} muncul di HP-nya.` : '');
+    + (talentP ? ` Timeline otomatis: Draft & Edit buat ${profiles.find((p) => p.id === f.default_creator)?.name || 'creator'}, Warm-up & Shooting buat ${talentP.name}, Upload buat ${profiles.find((p) => p.id === f.default_uploader)?.name || 'uploader'}.` : '');
 
   return (
     <Sheet onClose={close}>
@@ -103,7 +112,27 @@ export default function BrandForm({ id }: { id?: string }) {
       <label className="label">Deal sampai (opsional)
         <input className="input" type="date" style={{ marginTop: 6 }} value={f.deal_until} onChange={(e) => set({ deal_until: e.target.value })} />
       </label>
-      <div className="tiny b8 muted" style={{ marginTop: 4 }}>Lewat tanggal ini, tugas baru otomatis berhenti dibuat.</div>
+      <div className="tiny b8 muted" style={{ marginTop: 4 }}>Lewat tanggal ini, tugas baru otomatis berhenti dibuat. Kamu dapet notif seminggu sebelumnya.</div>
+
+      {v2 && (
+        <>
+          <div className="row card" style={{ marginTop: 12, padding: 12, borderRadius: 18 }}>
+            <div className="grow"><div className="b8">Skip otomatis kalau kelewat</div><div className="tiny b8 muted">Tugas otomatis yang lewat deadline jadi “Skip”, nggak numpuk di Overdue. Tetap kecatat di statistik.</div></div>
+            <Switch on={skip} onClick={() => setSkip(!skip)} label="Skip otomatis" />
+          </div>
+          <button className="link-btn b8" style={{ marginTop: 12 }} onClick={() => setShowBrief(!showBrief)}>{showBrief ? '▾' : '▸'} Brief brand {Object.values(brief).some((x) => x) ? '(terisi)' : '(opsional)'}</button>
+          {showBrief && (
+            <div className="col" style={{ gap: 2, marginTop: 4 }}>
+              <div className="tiny b8 muted">Muncul di detail tiap tugas brand ini, jadi tim nggak perlu nanya-nanya.</div>
+              {BRIEF_FIELDS.map(([k, l, ph]) => (
+                <label key={k} className="label" style={{ marginTop: 8 }}>{l}
+                  <input className="input" style={{ marginTop: 6 }} value={brief[k] || ''} placeholder={ph} onChange={(e) => setBrief({ ...brief, [k]: e.target.value })} />
+                </label>
+              ))}
+            </div>
+          )}
+        </>
+      )}
 
       <div className="tile small b8" style={{ marginTop: 12, background: 'var(--soft)' }}>{preview}</div>
       <button className="btn btn-lime btn-block" style={{ marginTop: 12 }} disabled={busy} onClick={save}>{busy ? 'Menyimpan…' : existing ? 'Simpan perubahan' : 'Tambah brand'}</button>

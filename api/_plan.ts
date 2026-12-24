@@ -10,7 +10,8 @@ const MODELS = (process.env.AI_MODELS ||
 
 const ACTIONS = [
   'create_brand', 'update_brand', 'archive_brand', 'restore_brand', 'delete_brand',
-  'create_task', 'update_task', 'complete_task', 'move_task', 'delete_task', 'clear_overdue', 'send_reminder'
+  'create_task', 'update_task', 'complete_task', 'move_task', 'delete_task', 'clear_overdue', 'send_reminder',
+  'set_stage', 'skip_task', 'add_idea', 'add_income', 'create_earn_brand', 'update_earn_brand', 'set_rate'
 ] as const;
 
 const Action = z.object({
@@ -38,7 +39,15 @@ const Action = z.object({
   send_in_minutes: z.number().int().min(0).max(10080).optional(),
   drive_url: z.string().optional().describe('link Google Drive hasil konten (update_task)'),
   published_url: z.string().optional().describe('link postingan yang sudah live (update_task)'),
-  reference_url: z.string().optional().describe('link referensi/contoh (update_task)')
+  reference_url: z.string().optional().describe('link referensi/contoh (update_task)'),
+  instagram_url: z.string().optional(), tiktok_url: z.string().optional(), youtube_url: z.string().optional(),
+  stage: z.enum(['script', 'shooting', 'edit', 'review', 'brand_review', 'revision', 'upload']).nullable().optional().describe('tahapan konten (set_stage)'),
+  earn_id: z.string().optional().describe('id brand di tab Duit (context.earn.brands)'),
+  amount: z.number().optional().describe('nominal income, dalam currency'),
+  currency: z.enum(['USD', 'IDR']).optional(),
+  earn_status: z.enum(['masuk', 'pending', 'frozen']).optional(),
+  owner: z.string().optional().describe('pemilik income: nama orang'),
+  rate: z.number().optional().describe('kurs 1 USD dalam rupiah (set_rate)')
 });
 
 export const Plan = z.object({
@@ -60,6 +69,10 @@ Aturan:
 - Peran: creator = pembuat/editor, talent = yang tampil di kamera, uploader = yang upload/posting. "Nofri jadi talent Solvely" → update_brand talent. "Hapus Nofri dari talent Solvely"/"Solvely gak usah talent" → update_brand talent null. Untuk satu tugas → update_task (creator/talent/uploader). Perubahan peran/deadline brand otomatis ikut ke tugas yang belum beres. creator & uploader tidak boleh kosong; kalau user minta hapus, tanya mau dialihkan ke siapa.
 - Status tugas: "lagi dikerjain" → update_task status in_progress, "siap upload" → ready, "udah/beres/done" → complete_task. "Semua tugas X hari ini udah" → beberapa complete_task.
 - Link drive/publish/referensi untuk tugas → update_task drive_url/published_url/reference_url. Catatan → update_task notes.
+- Tahapan konten: script, shooting, edit, review (review Kira), brand_review (nunggu approval brand), revision (revisi), upload (siap upload) → set_stage. "skip X" → skip_task.
+- "Catat ide: …" → add_idea (title, brand_id kalau disebut).
+- Duit/earnings UGC (context.earn): "Picsart masuk $120" → add_income (earn_id, amount 120, currency USD). "500rb"=500000 IDR, "1,2jt"=1200000 IDR. "masih pending" → earn_status pending. Brand duit baru → create_earn_brand. Ubah status/pemilik → update_earn_brand. "kurs jadi 16.500" → set_rate. Pertanyaan soal duit dijawab di reply dari context.earn.
+- "link tiktok/ig/youtube Joki post 1 …" → update_task tiktok_url/instagram_url/youtube_url.
 - "Hapus/bersihin semua yang overdue/telat" → SATU aksi clear_overdue (isi brand_id kalau user sebut brand tertentu). Jangan pecah jadi banyak delete_task.
 - "Ingetin Nofri ..." → send_reminder (to, message, send_in_minutes; 0 = sekarang).
 - Pakai id PERSIS dari konteks. Jangan mengarang id. Kalau nama brand/tugas ambigu atau tidak ada, tanya di reply dan kosongkan actions.

@@ -8,6 +8,27 @@ Command center konten **Kira & Nofri**: brand, tugas otomatis, overdue, talent r
 
 ---
 
+## Update v2 (Desember 2026): Duit, tahapan konten, Draft & Edit
+
+### Yang baru
+- **Tab Duit**: UGC Earnings Tracker pindah ke sini (datanya ikut kepindah otomatis). Filter per orang, mata uang, periode, status. Income USD/IDR + kurs, riwayat yang bisa dibatalin, nyambung ke brand di board (jumlah konten & income per konten).
+- **Timeline 5 langkah**: Draft → Warm-up → Shooting → Edit → Upload. Draft & Edit buat pembuat konten, Warm-up & Shooting buat talent, Upload buat uploader. Jaraknya diatur di Profil.
+- **Tahapan konten** di detail tugas: Script, Shooting, Editing, Review Kira, Nunggu approval brand, Revisi (otomatis ngitung), Siap upload. Ada bagian "Nunggu approval brand" di Beranda.
+- **Brief brand** (format, CTA, hashtag, mention, do/don't) muncul di tiap tugas brand itu.
+- **Link per platform** (IG, TikTok, YouTube, lainnya) di tiap tugas.
+- **Skip otomatis**: tugas harian yang kelewat jadi "Skip", nggak numpuk di Overdue (bisa dimatiin per brand).
+- **Tempat sampah 7 hari** + tombol **Urungkan** tiap habis hapus.
+- **Bank ide**, **gabung shooting** (kalau talent punya beberapa sesi sehari), **laporan bulanan per brand** (Simpan PDF / salin ringkasan), **pengingat deal mau habis** (7 hari & 1 hari sebelumnya).
+- **Suruh RUAGENTS** ngerti duit ("Picsart masuk $120", "kaleidly 500rb pending", "kurs jadi 16.500", "duit aku berapa?"), tahapan ("Solvely post 1 dikirim ke brand"), skip, ide, link platform.
+- **Tes otomatis** (`npm test`) + GitHub Actions jalan tiap push.
+
+### Langkah update (urut ya)
+1. **SQL**: Supabase → SQL Editor → New query → paste isi `supabase/migrations/0002_v2.sql` → Run. Aman dijalankan ulang.
+2. **Edge Function**: Supabase → Edge Functions → `send-push` → ganti semua kodenya dengan `supabase/functions/send-push/index.ts` → Deploy (Verify JWT tetap OFF).
+3. Buka app → tutup sampai bener-bener keluar → buka lagi.
+
+Sebelum SQL dijalankan, app tetap jalan normal; fitur v2 (Duit, tahapan, ide, tempat sampah) nunggu sampai SQL-nya dijalankan.
+
 ## Update Desember 2026: "Suruh RUAGENTS" + perbaikan push
 
 ### Yang baru

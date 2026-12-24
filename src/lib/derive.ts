@@ -1,20 +1,38 @@
-import type { Brand, EffStatus, Profile, TalentReminder, Task } from './types';
+import type { Brand, EffStatus, Profile, Stage, TalentReminder, Task } from './types';
 import { addDays, fromWib, hm, monthStart, today, tsDate, weekStart } from './date';
 
 export const INTERNAL = { id: '', name: 'Internal', ink: '#6E6384', bg: '#EDE8F4' };
 
 export const STATUS_LABEL: Record<EffStatus, string> = {
-  todo: 'To Do', in_progress: 'In Progress', ready: 'Ready', done: 'Done', overdue: 'Overdue'
+  todo: 'To Do', in_progress: 'In Progress', ready: 'Ready', done: 'Done', skipped: 'Skip', overdue: 'Overdue'
 };
 export const STATUS_STYLE: Record<EffStatus, [string, string]> = {
   todo: ['#EDE8F4', '#3E2F59'],
   in_progress: ['#FCFBFB', '#3A49C9'],
   ready: ['#3E2F59', '#FCFBFB'],
   done: ['#C6ED58', '#3E2F59'],
+  skipped: ['#F3EFF7', '#6E6384'],
   overdue: ['#FFE0E0', '#B4232A']
 };
-export const KIND_LABEL: Record<TalentReminder['kind'], string> = { warmup: 'Warm-up', shooting: 'Shooting', upload: 'Upload' };
-export const KIND_BG: Record<TalentReminder['kind'], string> = { warmup: '#FBEFB8', shooting: '#F7DCEC', upload: '#DDE2FF' };
+export const KIND_LABEL: Record<TalentReminder['kind'], string> = { draft: 'Draft', warmup: 'Warm-up', shooting: 'Shooting', edit: 'Edit', upload: 'Upload' };
+export const KIND_BG: Record<TalentReminder['kind'], string> = { draft: '#E8DDFA', warmup: '#FBEFB8', shooting: '#F7DCEC', edit: '#D3F2E3', upload: '#DDE2FF' };
+export const KIND_ORDER: TalentReminder['kind'][] = ['draft', 'warmup', 'shooting', 'edit', 'upload'];
+/** peran orang di tiap langkah timeline */
+export const KIND_ROLE: Record<TalentReminder['kind'], string> = { draft: 'Pembuat', warmup: 'Talent', shooting: 'Talent', edit: 'Pembuat', upload: 'Uploader' };
+
+// ---------- tahapan konten ----------
+export const STAGES: { k: Stage; l: string; short: string }[] = [
+  { k: 'script', l: 'Script / draft', short: 'Script' },
+  { k: 'shooting', l: 'Shooting', short: 'Shooting' },
+  { k: 'edit', l: 'Editing', short: 'Edit' },
+  { k: 'review', l: 'Review Kira', short: 'Review' },
+  { k: 'brand_review', l: 'Nunggu approval brand', short: 'Approval brand' },
+  { k: 'revision', l: 'Revisi', short: 'Revisi' },
+  { k: 'upload', l: 'Siap upload', short: 'Upload' }
+];
+export const STAGE_LABEL = Object.fromEntries(STAGES.map((x) => [x.k, x.short])) as Record<Stage, string>;
+/** status ikut tahapan biar statistik lama tetap jalan */
+export const stageStatus = (st: Stage | null): Task['status'] => (st === 'upload' ? 'ready' : st ? 'in_progress' : 'todo');
 
 export const COLORS: [string, string][] = [
   ['#D35F27', '#FFE1CF'], ['#4F5FE0', '#DDE2FF'], ['#1A8259', '#D3F2E3'], ['#7E4FCC', '#E8DDFA'],
@@ -24,10 +42,12 @@ export const COLORS: [string, string][] = [
 
 export function effStatus(t: Task, day = today()): EffStatus {
   if (t.status === 'done') return 'done';
+  if (t.status === 'skipped') return 'skipped';
   if (t.due_date < day) return 'overdue';
   return t.status;
 }
-export const isOverdue = (t: Task, day = today()) => t.status !== 'done' && t.due_date < day;
+export const isOverdue = (t: Task, day = today()) => t.status !== 'done' && t.status !== 'skipped' && t.due_date < day;
+export const isClosed = (t: Task) => t.status === 'done' || t.status === 'skipped';
 
 export function initials(name: string): string {
   return name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -147,5 +167,6 @@ export function computeStats(tasks: Task[], brands: Brand[], profiles: Profile[]
   const maxC = Math.max(1, ...counts);
   const heat = heatDays.map((d, i) => ({ d, n: counts[i], lv: counts[i] < 0 ? -1 : counts[i] === 0 ? 0 : counts[i] < maxC * 0.4 ? 1 : counts[i] < maxC * 0.75 ? 2 : 3, today: d === day }));
 
-  return { monthDone: monthDone.length, change, daily, completion, onTime, streak, weekly, weekTarget, people, perBrand, heat };
+  const skipped = content.filter((t) => t.status === 'skipped' && t.due_date >= ms && t.due_date <= day).length;
+  return { monthDone: monthDone.length, change, daily, completion, onTime, streak, weekly, weekTarget, people, perBrand, heat, skipped };
 }

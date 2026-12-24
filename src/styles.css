@@ -122,3 +122,12 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
   .tasks-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 }
 .fab-label { display: none; }
+.desk-only { display: none; }
+@media (min-width: 960px) { .desk-only { display: contents; } }
+.seg { display: flex; background: var(--soft2); border-radius: 16px; padding: 4px; gap: 4px; }
+.seg button { flex: 1; border: 0; background: none; border-radius: 12px; padding: 8px 0; font-weight: 800; font-size: 13px; color: var(--muted2); }
+.seg button.on { background: var(--ink); color: var(--lime); }
+.money { font-family: 'Fredoka', sans-serif; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.hscroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.hscroll::-webkit-scrollbar { display: none; }
+@media print { .nav, .toast, .no-print, .header { display: none !important; } .sheet-wrap { position: static !important; background: none !important; } .sheet { max-height: none !important; box-shadow: none !important; } body { background: #fff; } }

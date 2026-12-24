@@ -17,6 +17,11 @@ import Brands from './sheets/Brands';
 import BrandForm from './sheets/BrandForm';
 import ProfileSheet from './sheets/Profile';
 import Command from './sheets/Command';
+import Money from './screens/Money';
+import { EarnDetail, EarnForm, IncomeSheet, RateSheet } from './sheets/Earn';
+import Ideas from './sheets/Ideas';
+import Trash from './sheets/Trash';
+import Report from './sheets/Report';
 import { fmtLong, today } from './lib/date';
 import { syncPush } from './lib/push';
 import { DEMO, DemoBar } from '@demo';
@@ -45,6 +50,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastUndo, setToastUndo] = useState<(() => unknown) | null>(null);
   const params = new URLSearchParams(location.search);
   const [tab, setTabState] = useState<Tab>((params.get('tab') as Tab) || 'home');
   const [sheet, setSheet] = useState<SheetState>(params.get('inbox') ? { kind: 'inbox' } : null);
@@ -58,9 +64,9 @@ export default function App() {
 
   useEffect(() => {
     if (!toastMsg) return;
-    const t = setTimeout(() => setToastMsg(null), 2800);
+    const t = setTimeout(() => { setToastMsg(null); setToastUndo(null); }, toastUndo ? 8000 : 2800);
     return () => clearTimeout(t);
-  }, [toastMsg]);
+  }, [toastMsg, toastUndo]);
 
   const store = useStore(session, (m) => setToastMsg('Oops: ' + m));
   const meId = store.me?.id;
@@ -74,7 +80,8 @@ export default function App() {
   };
 
   const ctx: AppCtx = useMemo(() => ({
-    ...store, tab, setTab, sheet, open: setSheet, close: () => setSheet(null), toast: setToastMsg,
+    ...store, tab, setTab, sheet, open: setSheet, close: () => setSheet(null),
+    toast: (m: string, undo?: () => unknown) => { setToastMsg(m); setToastUndo(() => undo || null); },
     isOwner: store.me?.role === 'owner'
   }), [store, tab, sheet]);
 
@@ -133,6 +140,7 @@ export default function App() {
         {tab === 'tasks' && <Tasks />}
         {tab === 'cal' && <Calendar />}
         {tab === 'stats' && <Stats />}
+        {tab === 'money' && <Money />}
       </div>
 
       <nav className="nav" aria-label="Menu">
@@ -143,7 +151,8 @@ export default function App() {
           <Icon name="send" size={22} stroke={2.4} /><span className="fab-label">Remind {store.other?.name}</span>
         </button>
         {navItem('cal', 'Kalender', 'cal')}
-        {navItem('stats', 'Statistik', 'stats')}
+        {navItem('money', 'Duit', 'wallet')}
+        <span className="desk-only">{navItem('stats', 'Statistik', 'stats')}</span>
       </nav>
 
       {sheet?.kind === 'detail' && <TaskDetail id={sheet.id} />}
@@ -154,8 +163,20 @@ export default function App() {
       {sheet?.kind === 'brandForm' && <BrandForm id={sheet.id} />}
       {sheet?.kind === 'profile' && <ProfileSheet />}
       {sheet?.kind === 'ai' && <Command initial={sheet.text} />}
+      {sheet?.kind === 'ideas' && <Ideas />}
+      {sheet?.kind === 'trash' && <Trash />}
+      {sheet?.kind === 'report' && <Report brandId={sheet.brandId} month={sheet.month} />}
+      {sheet?.kind === 'earn' && <EarnDetail id={sheet.id} />}
+      {sheet?.kind === 'earnForm' && <EarnForm id={sheet.id} />}
+      {sheet?.kind === 'income' && <IncomeSheet id={sheet.id} />}
+      {sheet?.kind === 'rate' && <RateSheet />}
 
-      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+      {toastMsg && (
+        <div className="toast row" role="status" style={{ gap: 12 }}>
+          <span className="grow">{toastMsg}</span>
+          {toastUndo && <button className="btn btn-lime btn-sm" onClick={() => { const u = toastUndo; setToastMsg(null); setToastUndo(null); u(); }}>Urungkan</button>}
+        </div>
+      )}
     </Ctx.Provider>
   );
 }

@@ -5,10 +5,10 @@ export type Session = { user: { id: string; email: string }; access_token: strin
 
 const KIRA = 'u-kira';
 const NOFRI = 'u-nofri';
-const KEY = 'ruagents-demo-v1';
+const KEY = 'ruagents-demo-v2';
 
 type Row = Record<string, any>;
-type DB = { profiles: Row[]; brands: Row[]; tasks: Row[]; talent_reminders: Row[]; messages: Row[]; push_subscriptions: Row[]; tombstones: string[]; uid: string };
+type DB = { profiles: Row[]; brands: Row[]; tasks: Row[]; talent_reminders: Row[]; messages: Row[]; push_subscriptions: Row[]; ideas: Row[]; earn_brands: Row[]; earn_history: Row[]; earn_settings: Row[]; tombstones: string[]; uid: string };
 
 const uuid = () => (crypto as any).randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 const nowIso = () => new Date().toISOString();
@@ -22,8 +22,8 @@ const REM = { brief: { on: true, time: '08:00' }, start: { on: true, time: '09:0
 
 function seed(): DB {
   const profiles = [
-    { id: KIRA, name: 'Kira', avatar: 'kira', role: 'owner', device: 'ios', warmup_minutes: 30, reminder_times: REM, created_at: nowIso() },
-    { id: NOFRI, name: 'Nofri', avatar: 'nofri', role: 'member', device: 'android', warmup_minutes: 30, reminder_times: REM, created_at: nowIso() }
+    { id: KIRA, name: 'Kira', avatar: 'kira', role: 'owner', device: 'ios', warmup_minutes: 30, draft_minutes: 120, edit_minutes: 60, reminder_times: REM, created_at: nowIso() },
+    { id: NOFRI, name: 'Nofri', avatar: 'nofri', role: 'member', device: 'android', warmup_minutes: 30, draft_minutes: 120, edit_minutes: 60, reminder_times: REM, created_at: nowIso() }
   ];
   const B: [string, string, string, string, number, number, string, string | null, string, string, string | null][] = [
     ['Joki Proyek', '#D35F27', '#FFE1CF', 'daily', 3, 3, KIRA, null, KIRA, '19:00', null],
@@ -38,9 +38,24 @@ function seed(): DB {
   const brands = B.map((b, i) => ({
     id: 'b-' + i, name: b[0], ink: b[1], bg: b[2], schedule: b[3], target_min: b[4], target_max: b[5],
     default_creator: b[6], default_talent: b[7], default_uploader: b[8], default_deadline: b[9] + ':00', default_shoot: b[10] ? b[10] + ':00' : null,
-    deal_until: null, status: 'active', sort: i + 1, created_at: nowIso()
+    deal_until: b[0] === 'Fabs Co' ? addDays(wibDate(), 5) : null, status: 'active', sort: i + 1, created_at: nowIso(),
+    skip_missed: b[3] === 'daily', brief: b[0] === 'Solvely' ? { format: 'TikTok 9:16, 30–45 detik', cta: 'Coba Solvely gratis, link di bio', hashtags: '#solvely #belajar', donts: 'Jangan bilang bisa nyontek' } : {}
   }));
-  const db: DB = { profiles, brands, tasks: [], talent_reminders: [], messages: [], push_subscriptions: [], tombstones: [], uid: KIRA };
+  const ebRows: [string, number, string, string | null][] = [['Astra AI + JobStep', 1513.67, 'USD', null], ['Picsart', 907, 'USD', 'Picsart'], ['Varenchat', 25, 'USD', null], ['Kaleidly', 84, 'USD', null], ['GoPrep', 48, 'USD', 'Goprep'], ['Bleam AI', 1090000, 'IDR', null], ['Omongin.id', 357000, 'IDR', 'Omongin ID'], ['CSCA.ID', 1200000, 'IDR', 'CSCA ID'], ['Fabs & Co', 500000, 'IDR', 'Fabs Co'], ['Solvely', 27, 'USD', 'Solvely']];
+  const earn_brands = ebRows.map(([name, amount, currency, link], i) => ({ id: 'e-' + i, name, amount, currency, status: 'masuk', owner_id: KIRA, brand_id: brands.find((b) => b.name === link)?.id || null, created_at: new Date(Date.UTC(2026, 11, 16, 14, i)).toISOString() }));
+  const eh = (n: string, kind: string, x: number, paid: number, pc: string, after: number, at: string) => ({ id: uuid(), earn_brand_id: earn_brands.find((e) => e.name === n)!.id, kind, amount: x, paid_amount: paid, paid_currency: pc, currency: earn_brands.find((e) => e.name === n)!.currency, after, status: 'masuk', created_by: KIRA, created_at: at });
+  const earn_history = [
+    eh('Astra AI + JobStep', 'add', 65.08, 1200000, 'IDR', 1513.67, '2026-12-20T09:33:48Z'),
+    eh('Kaleidly', 'edit', 36, 36, 'USD', 84, '2026-12-20T09:31:49Z'),
+    eh('Picsart', 'edit', 74, 74, 'USD', 907, '2026-12-20T09:30:17Z'),
+    eh('Astra AI + JobStep', 'add', 61.83, 61.83, 'USD', 1448.59, '2026-12-16T14:33:36Z'),
+    eh('Picsart', 'add', 27, 27, 'USD', 833, '2026-12-16T14:33:13Z')
+  ];
+  const ideas = [
+    { id: uuid(), title: 'POV mahasiswa begadang ngerjain tugas, terus nemu Solvely', notes: '', brand_id: brands.find((b) => b.name === 'Solvely')!.id, used_task_id: null, created_by: KIRA, created_at: nowIso() },
+    { id: uuid(), title: 'Behind the scene shooting 3 brand sehari', notes: '', brand_id: null, used_task_id: null, created_by: NOFRI, created_at: nowIso() }
+  ];
+  const db: DB = { profiles, brands, tasks: [], talent_reminders: [], messages: [], push_subscriptions: [], ideas, earn_brands, earn_history, earn_settings: [{ id: 1, usd_rate: 18438 }], tombstones: [], uid: KIRA };
   const day = wibDate();
   // seminggu terakhir: sebagian besar beres, biar statistik ada isinya
   for (let i = 6; i >= 1; i--) {
@@ -56,7 +71,7 @@ function seed(): DB {
 
 function syncReminders(db: DB, t: Row) {
   db.talent_reminders = db.talent_reminders.filter((r) => !(r.task_id === t.id && !r.done));
-  if (!t.talent_id) return;
+  if (!t.talent_id || t.deleted_at) return;
   const wm = db.profiles.find((p) => p.id === t.talent_id)?.warmup_minutes ?? 30;
   const due = wibTs(t.due_date, t.due_time);
   const shoot = t.shoot_time ? wibTs(t.date, t.shoot_time) : new Date(wibTs(t.date, t.due_time).getTime() - 4 * 3600000);
@@ -64,16 +79,23 @@ function syncReminders(db: DB, t: Row) {
     if (db.talent_reminders.some((r) => r.task_id === t.id && r.kind === kind)) return;
     db.talent_reminders.push({ id: uuid(), task_id: t.id, person_id: t.talent_id, kind, remind_at: at.toISOString(), done: t.status === 'done' });
   };
+  const cr = db.profiles.find((p) => p.id === (t.creator_id || t.talent_id));
+  const addFor = (kind: string, pid: string, at: Date) => {
+    if (db.talent_reminders.some((r) => r.task_id === t.id && r.kind === kind)) return;
+    db.talent_reminders.push({ id: uuid(), task_id: t.id, person_id: pid, kind, remind_at: at.toISOString(), done: t.status === 'done' || t.status === 'skipped' });
+  };
+  addFor('draft', t.creator_id || t.talent_id, new Date(shoot.getTime() - (cr?.draft_minutes ?? 120) * 60000));
   add('warmup', new Date(shoot.getTime() - wm * 60000));
   add('shooting', shoot);
-  if (t.uploader_id === t.talent_id) add('upload', new Date(due.getTime() - 30 * 60000));
+  addFor('edit', t.creator_id || t.talent_id, new Date(shoot.getTime() + (cr?.edit_minutes ?? 60) * 60000));
+  addFor('upload', t.uploader_id || t.talent_id, new Date(due.getTime() - 30 * 60000));
 }
 
 function newTask(db: DB, v: Row): Row {
   const t: Row = {
     id: uuid(), brand_id: null, title: 'Tugas', date: wibDate(), due_date: v.date || wibDate(), due_time: '20:00:00', shoot_time: null,
     creator_id: null, talent_id: null, uploader_id: null, status: 'todo', notes: '', drive_url: '', reference_url: '', published_url: '',
-    is_custom: false, gen_key: null, completed_at: null, created_by: db.uid, created_at: nowIso(), ...v
+    is_custom: false, gen_key: null, completed_at: null, created_by: db.uid, created_at: nowIso(), stage: null, revisions: 0, links: {}, deleted_at: null, ...v
   };
   if (t.due_time && t.due_time.length === 5) t.due_time += ':00';
   if (t.shoot_time && t.shoot_time.length === 5) t.shoot_time += ':00';
@@ -100,6 +122,10 @@ function generate(db: DB, d = wibDate()) {
       });
       n++;
     }
+  }
+  for (const t of db.tasks) {
+    const b = db.brands.find((x) => x.id === t.brand_id);
+    if (b?.skip_missed && !t.is_custom && !['done', 'skipped'].includes(t.status) && !t.deleted_at && t.due_date < d) t.status = 'skipped';
   }
   return n;
 }
@@ -146,7 +172,8 @@ class Q implements PromiseLike<{ data: any; error: any }> {
     this.filters.push((r) => parts.some(({ c, op, v }) => (op === 'eq' ? r[c] === v : op === 'neq' ? r[c] !== v : op === 'gte' ? r[c] >= v : op === 'lte' ? r[c] <= v : false)));
     return this;
   }
-  order(c: string) { this.orders.push(c); return this; }
+  private desc = new Set<string>();
+  order(c: string, o?: { ascending?: boolean }) { this.orders.push(c); if (o && o.ascending === false) this.desc.add(c); return this; }
   limit(n: number) { this.lim = n; return this; }
   single() { this.one = true; return this; }
   maybeSingle() { this.one = true; return this; }
@@ -161,7 +188,7 @@ class Q implements PromiseLike<{ data: any; error: any }> {
     let out: Row[] = [];
     if (this.op === 'select') {
       out = tbl.filter(match);
-      for (const c of [...this.orders].reverse()) out.sort((a, b) => String(a[c] ?? '').localeCompare(String(b[c] ?? '')));
+      for (const c of [...this.orders].reverse()) out.sort((a, b) => (this.desc.has(c) ? -1 : 1) * String(a[c] ?? '').localeCompare(String(b[c] ?? '')));
       out = out.slice(0, this.lim);
     } else if (this.op === 'insert' || this.op === 'upsert') {
       const rows = Array.isArray(this.payload) ? this.payload : [this.payload];
@@ -170,7 +197,7 @@ class Q implements PromiseLike<{ data: any; error: any }> {
         let r: Row;
         if (this.table === 'tasks') r = newTask(db, v);
         else {
-          const ex = this.op === 'upsert' && v.endpoint ? tbl.find((x) => x.endpoint === v.endpoint) : null;
+          const ex = this.op === 'upsert' ? tbl.find((x) => (v.endpoint && x.endpoint === v.endpoint) || (v.id !== undefined && x.id === v.id)) : null;
           if (ex) { Object.assign(ex, v); r = ex; }
           else {
             r = { id: uuid(), created_at: nowIso(), ...v };
@@ -188,13 +215,13 @@ class Q implements PromiseLike<{ data: any; error: any }> {
         const before = { ...r };
         Object.assign(r, this.payload);
         if (this.table === 'tasks') {
-          if (r.status === 'done' && before.status !== 'done') {
-            r.completed_at = nowIso();
-            for (const rm of db.talent_reminders) if (rm.task_id === r.id && rm.kind === 'upload') rm.done = true;
+          if ((r.status === 'done' || r.status === 'skipped') && before.status !== r.status) {
+            if (r.status === 'done') r.completed_at = nowIso();
+            for (const rm of db.talent_reminders) if (rm.task_id === r.id) rm.done = true;
           } else if (r.status !== 'done') r.completed_at = null;
           if (r.due_date < r.date && r.date !== before.date) r.due_date = r.date;
           for (const k of ['due_time', 'shoot_time']) if (r[k] && r[k].length === 5) r[k] += ':00';
-          if (['talent_id', 'uploader_id', 'shoot_time', 'due_time', 'due_date', 'date'].some((k) => r[k] !== before[k])) syncReminders(db, r);
+          if (['talent_id', 'creator_id', 'uploader_id', 'shoot_time', 'due_time', 'due_date', 'date', 'deleted_at'].some((k) => r[k] !== before[k])) syncReminders(db, r);
         }
         out.push(r);
         emit(this.table, 'UPDATE', r, before);

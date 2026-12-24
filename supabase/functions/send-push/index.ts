@@ -102,7 +102,7 @@ async function sendWebPush(sub: { endpoint: string; p256dh: string; auth: string
 
 const OFFSET = 7 * 3600 * 1000; // WIB
 const wib = (d: Date) => new Date(d.getTime() + OFFSET).toISOString();
-const KIND: Record<string, string> = { warmup: 'Warm-up', shooting: 'Shooting', upload: 'Upload' };
+const KIND: Record<string, string> = { draft: 'Draft / script', warmup: 'Warm-up', shooting: 'Shooting', edit: 'Edit', upload: 'Upload' };
 const MAX_REPEAT = 8;
 const PLAN_MARK = '⟦plan⟧';
 const cleanBody = (b: string) => (b.includes(PLAN_MARK) ? b.slice(0, b.indexOf(PLAN_MARK)).trim() : b);
@@ -165,10 +165,10 @@ async function handleTick(): Promise<Response> {
   // 1. reminder talent
   const since = new Date(now.getTime() - 2 * 3600e3).toISOString();
   const { data: tr } = await sb.from('talent_reminders')
-    .select('id, kind, person_id, remind_at, task:tasks(title, status)')
+    .select('id, kind, person_id, remind_at, task:tasks(title, status, deleted_at)')
     .lte('remind_at', nowIso).gte('remind_at', since).is('pushed_at', null).eq('done', false);
   for (const r of (tr ?? []) as any[]) {
-    if (r.task?.status !== 'done') {
+    if (r.task && r.task.status !== 'done' && r.task.status !== 'skipped' && !r.task.deleted_at) {
       const res = await pushTo(r.person_id, { title: `${KIND[r.kind]} sekarang!`, body: r.task?.title || '', tag: 'talent-' + r.id, url: '/', sticky: true });
       log.push(`talent ${r.id} → ${res.filter((x) => x.ok).length}/${res.length}`);
     }
@@ -211,11 +211,11 @@ async function handleTick(): Promise<Response> {
       if (dup) continue;
 
       const isOwner = p.role === 'owner';
-      let q = sb.from('tasks').select('id,title,status,date,due_date,due_time').lte('date', today).gte('due_date', today);
+      let q = sb.from('tasks').select('id,title,status,date,due_date,due_time').lte('date', today).gte('due_date', today).neq('status', 'skipped').is('deleted_at', null);
       if (!isOwner) q = q.or(`creator_id.eq.${p.id},uploader_id.eq.${p.id}`);
       const { data: tl } = await q;
       const list = ((tl ?? []) as any[]).filter((t) => t.date === today || t.status !== 'done');
-      let oq = sb.from('tasks').select('id', { count: 'exact', head: true }).lt('due_date', today).neq('status', 'done');
+      let oq = sb.from('tasks').select('id', { count: 'exact', head: true }).lt('due_date', today).neq('status', 'done').neq('status', 'skipped').is('deleted_at', null);
       if (!isOwner) oq = oq.or(`creator_id.eq.${p.id},uploader_id.eq.${p.id}`);
       const { count: overdue } = await oq;
       const dayStart = new Date(Date.parse(today + 'T00:00:00Z') - OFFSET).toISOString();
@@ -243,7 +243,7 @@ async function handleTick(): Promise<Response> {
   const soon = wib(new Date(now.getTime() + 60 * 60000)).slice(11, 16);
   if (soon > hm) {
     const { data: dl } = await sb.from('tasks').select('id,title,due_time,creator_id,uploader_id')
-      .eq('due_date', today).neq('status', 'done').is('due_notified_at', null)
+      .eq('due_date', today).neq('status', 'done').neq('status', 'skipped').is('deleted_at', null).is('due_notified_at', null)
       .gte('due_time', hm + ':00').lte('due_time', soon + ':00');
     for (const t of (dl ?? []) as any[]) {
       for (const uid of new Set([t.creator_id, t.uploader_id].filter(Boolean))) {
@@ -251,6 +251,22 @@ async function handleTick(): Promise<Response> {
       }
       await sb.from('tasks').update({ due_notified_at: nowIso }).eq('id', t.id);
       log.push('due ' + t.id);
+    }
+  }
+
+  // 5. deal brand mau habis (7 hari & 1 hari sebelumnya), dikirim ke owner sekali, mulai jam 09:00
+  if (hm >= '09:00') {
+    const add = (n: number) => new Date(Date.parse(today + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
+    const { data: ending } = await sb.from('brands').select('id,name,deal_until').eq('status', 'active').in('deal_until', [add(7), add(1)]);
+    const owners = ((profiles ?? []) as any[]).filter((p) => p.role === 'owner');
+    for (const b of (ending ?? []) as any[]) {
+      for (const o of owners) {
+        const { error: dup } = await sb.from('notify_log').insert({ user_id: o.id, key: 'deal-' + b.id, day: today });
+        if (dup) continue;
+        const days = b.deal_until === add(1) ? 'besok' : '7 hari lagi';
+        await pushTo(o.id, { title: `Deal ${b.name} habis ${days}`, body: 'Saatnya follow up perpanjangan.', tag: 'deal-' + b.id, url: '/' });
+        log.push('deal ' + b.name);
+      }
     }
   }
 
