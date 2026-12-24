@@ -86,6 +86,8 @@ export function simplePlan(text: string, ctx: Ctx): Plan | null {
   if (/(balik|aktifin|aktifkan|restore|lanjut lagi|deal lagi)/.test(t)) {
     const hits = findBrand(ctx, text, ['archived']);
     if (hits.length) return { reply: `Siap, ${hits[0].name} aku aktifin lagi.`, actions: [{ type: 'restore_brand', brand_id: hits[0].id }] };
+    const live = findBrand(ctx, text, ['active']);
+    if (live.length) return { reply: `${live[0].name} masih aktif di board kok, nggak perlu dibalikin.`, actions: [] };
   }
 
   const count = parseCount(t);

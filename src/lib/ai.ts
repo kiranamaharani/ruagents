@@ -1,4 +1,5 @@
 import { DEMO, demoAsk } from '@demo';
+import { localAnswer } from './ask';
 import { sb } from './supabase';
 import { addDays, fmtShort, hm, relDay, today, wibHM, dayOfWeek } from './date';
 import { COLORS, isOverdue, scheduleLabel } from './derive';
@@ -35,11 +36,17 @@ export function buildContext(s: Store) {
     me: { name: s.me?.name, role: s.me?.role },
     people: s.profiles.map((p) => ({ name: p.name, role: p.role })),
     brands: s.brands.filter((b) => b.status !== 'deleted').map((b) => ({ id: b.id, name: b.name, status: b.status, schedule: b.schedule, target_min: b.target_min, target_max: b.target_max, creator: name(b.default_creator), talent: name(b.default_talent), uploader: name(b.default_uploader), deadline: hm(b.default_deadline), shoot_time: hm(b.default_shoot), deal_until: b.deal_until })),
-    tasks
+    tasks,
+    history: s.brands.filter((b) => b.status !== 'deleted').map((b) => {
+      const d = s.tasks.filter((t) => t.brand_id === b.id && t.status === 'done');
+      return { brand: b.name, done_7d: d.filter((t) => t.date >= addDays(day, -6)).length, done_30d: d.filter((t) => t.date >= addDays(day, -29)).length, done_total: d.length, last_done: d.map((t) => t.date).sort().pop() || null };
+    })
   };
 }
 
 export async function askAi(s: Store, text: string, history: HistoryItem[]): Promise<AiPlan> {
+  const local = localAnswer(s, text);
+  if (local) return { reply: local, actions: [], model: 'local' };
   if (DEMO) return (await demoAsk(text, buildContext(s))) as unknown as AiPlan;
   const { data } = await sb.auth.getSession();
   const token = data.session?.access_token;

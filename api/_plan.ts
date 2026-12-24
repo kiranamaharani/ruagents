@@ -58,6 +58,7 @@ Aturan:
 - "Ingetin Nofri ..." → send_reminder (to, message, send_in_minutes; 0 = sekarang).
 - Pakai id PERSIS dari konteks. Jangan mengarang id. Kalau nama brand/tugas ambigu atau tidak ada, tanya di reply dan kosongkan actions.
 - Satu perintah boleh menghasilkan beberapa aksi (mis. lepas 2 brand + tambah 1 brand).
+- Konteks punya history (jumlah konten beres per brand 7/30 hari & total) buat jawab pertanyaan riwayat.
 - Kalau user cuma nanya (mis. "brand apa aja yang aktif?", "tugas hari ini apa?"), jawab di reply dari konteks, actions kosong.
 - reply: santai, singkat, pakai "kamu". Jangan bilang sudah dijalankan — bilang apa yang akan dilakukan.`;
 
