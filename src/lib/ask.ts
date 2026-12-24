@@ -185,7 +185,7 @@ export function localAnswer(s: Store, text: string): string | null {
   const brands = findBrands(s, t);
   const p = period(t, day);
   const person = s.profiles.find((x) => t.includes(' ' + x.name.toLowerCase() + ' ') && x.id !== s.me?.id);
-  const personId = person?.id || (/\b(gw|gue|aku|saya|ku)\b/.test(t) && /\b(tugas|jadwal|kerjaan)\b/.test(t) ? s.me?.id : undefined);
+  const personId = person?.id || (/\b(gw|gue|aku|saya|ku)\b/.test(t) && /\b(tugas|jadwal|kerjaan|ngapain|kegiatan|agenda)\b/.test(t) ? s.me?.id : undefined);
 
   // riwayat / history
   if (/\b(riwayat|history|histori|rekap|laporan|report|udah beres|sudah beres|udah dikerjain|udah selesai|berapa yang beres|performa|statistik|stats)\b/.test(t)) {
