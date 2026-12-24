@@ -1,3 +1,4 @@
+import { DEMO } from '@demo';
 import { sb } from './supabase';
 
 const VAPID = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
@@ -21,6 +22,7 @@ function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 
 function supported(): PushState | null {
   if (isIOS() && !isStandalone()) return 'needs-install';
+  if (DEMO) return 'unsupported';
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
   if (!VAPID) return 'no-key';
   return null;

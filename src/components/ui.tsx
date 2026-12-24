@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Icon } from './Art';
 import { STATUS_LABEL, STATUS_STYLE } from '../lib/derive';
 import type { EffStatus } from '../lib/types';
@@ -36,6 +36,11 @@ export function Switch({ on, onClick, label }: { on: boolean; onClick: () => voi
 }
 
 export function Sheet({ onClose, children, wide }: { onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onClose]);
   return (
     <div className="sheet-wrap" role="dialog" aria-modal="true">
       <button className="sheet-close" aria-label="Tutup" onClick={onClose} />

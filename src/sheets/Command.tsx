@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../ctx';
 import { Sheet } from '../components/ui';
 import { Avatar, Blob, Icon, StarBuddy } from '../components/Art';
-import { BRAND_ACTIONS, askAi, describe, encodePlanMessage, runPlan, type AiAction, type AiPlan, type HistoryItem } from '../lib/ai';
+import { BRAND_ACTIONS, askAi, describe, encodePlanMessage, runPlan, type AiAction, type AiPlan, type Described, type HistoryItem } from '../lib/ai';
 
 const EXAMPLES = [
   'Ada deal baru sama Glowly, 2 post per hari sampai akhir Februari, Nofri talent',
@@ -13,7 +13,7 @@ const EXAMPLES = [
   'Tugas hari ini apa aja?'
 ];
 
-type Turn = { role: 'user' | 'assistant'; text: string; plan?: AiPlan; picked?: boolean[]; state?: 'idle' | 'running' | 'done' | 'sent' | 'cancelled'; results?: { title: string; err: string | null }[] };
+type Turn = { role: 'user' | 'assistant'; text: string; plan?: AiPlan; picked?: boolean[]; state?: 'idle' | 'running' | 'done' | 'sent' | 'cancelled'; desc?: Described[]; results?: { title: string; err: string | null }[] };
 
 export default function Command({ initial }: { initial?: string }) {
   const app = useApp();
@@ -49,21 +49,23 @@ export default function Command({ initial }: { initial?: string }) {
     const turn = turns[i];
     const acts = (turn.plan?.actions || []).filter((_, k) => turn.picked?.[k]);
     if (!acts.length) return;
+    const desc = (turn.plan?.actions || []).map((a) => describe(app, a));
+    const titleOf = (a: AiAction) => desc[(turn.plan?.actions || []).indexOf(a)]?.title || describe(app, a).title;
     const needApproval = !isOwner && acts.some((a) => BRAND_ACTIONS.has(a.type));
     if (needApproval) {
       const direct = acts.filter((a) => !BRAND_ACTIONS.has(a.type));
       const ask = acts.filter((a) => BRAND_ACTIONS.has(a.type));
-      update(i, { state: 'running' });
+      update(i, { state: 'running', desc });
       const res = direct.length ? await runPlan(app, direct) : [];
-      const summary = ask.map((a) => '• ' + describe(app, a).title).join('\n');
+      const summary = ask.map((a) => '• ' + titleOf(a)).join('\n');
       const m = owner ? await app.sendMessage({ to_id: owner.id, kind: 'plan', body: encodePlanMessage(`${me!.name} minta persetujuan:\n${summary}`, ask), send_at: new Date().toISOString(), repeat_minutes: null }) : null;
-      update(i, { state: 'sent', results: [...res.map((r) => ({ title: describe(app, r.a).title, err: r.err })), ...ask.map((a) => ({ title: describe(app, a).title + ' → nunggu persetujuan ' + (owner?.name || 'owner'), err: m ? null : 'gagal dikirim' }))] });
+      update(i, { state: 'sent', results: [...res.map((r) => ({ title: titleOf(r.a), err: r.err })), ...ask.map((a) => ({ title: titleOf(a) + ' → nunggu persetujuan ' + (owner?.name || 'owner'), err: m ? null : 'gagal dikirim' }))] });
       return;
     }
-    update(i, { state: 'running' });
+    update(i, { state: 'running', desc });
     const res = await runPlan(app, acts);
     const ok = res.filter((r) => !r.err).length;
-    update(i, { state: 'done', results: res.map((r) => ({ title: describe(app, r.a).title, err: r.err })) });
+    update(i, { state: 'done', results: res.map((r) => ({ title: titleOf(r.a), err: r.err })) });
     toast(ok === res.length ? `Beres! ${ok} perubahan diterapkan` : `${ok}/${res.length} berhasil`);
   };
 
@@ -100,9 +102,9 @@ export default function Command({ initial }: { initial?: string }) {
               {t.plan && t.plan.actions.length > 0 && (
                 <div className="col" style={{ gap: 6, marginTop: 10 }}>
                   {t.plan.actions.map((a, k) => {
-                    const d = describe(app, a);
-                    const on = !!t.picked?.[k] && !d.problem;
                     const locked = t.state !== 'idle';
+                    const d = (locked && t.desc?.[k]) || describe(app, a);
+                    const on = !!t.picked?.[k] && !d.problem;
                     return (
                       <button key={k} className="row link-btn" disabled={locked || !!d.problem}
                         onClick={() => update(i, { picked: t.picked!.map((v, j) => (j === k ? !v : v)) })}

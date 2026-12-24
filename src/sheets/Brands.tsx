@@ -44,7 +44,7 @@ export default function Brands() {
               </div>
               {confirm === b.id + ':archive' && (
                 <div style={{ marginTop: 10, background: 'var(--bg)', borderRadius: 16, padding: '10px 12px' }}>
-                  <div className="small b8">Lepas {b.name}? Tugas baru berhenti dibuat. Tugas yang masih jalan, riwayat &amp; statistik tetap aman.</div>
+                  <div className="small b8">Lepas {b.name}? Tugas yang belum beres ikut hilang dari board. Riwayat &amp; statistik tetap aman.</div>
                   <div className="row" style={{ marginTop: 8, gap: 6 }}>
                     <button className="btn btn-ghost btn-sm grow" onClick={() => setConfirm(null)}>Batal</button>
                     <button className="btn btn-ink btn-sm grow" onClick={async () => { if (await setBrandStatus(b.id, 'archived')) toast(b.name + ' dilepas'); setConfirm(null); }}>Ya, lepas</button>

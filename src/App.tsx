@@ -19,6 +19,7 @@ import ProfileSheet from './sheets/Profile';
 import Command from './sheets/Command';
 import { fmtLong, today } from './lib/date';
 import { syncPush } from './lib/push';
+import { DEMO, DemoBar } from '@demo';
 
 function Splash({ children }: { children?: React.ReactNode }) {
   return (
@@ -68,7 +69,7 @@ export default function App() {
   const setTab = (t: Tab) => {
     setTabState(t);
     setSheet(null);
-    history.replaceState(null, '', t === 'home' ? '/' : '/?tab=' + t);
+    if (!DEMO) history.replaceState(null, '', location.pathname + (t === 'home' ? '' : '?tab=' + t));
     window.scrollTo({ top: 0 });
   };
 
@@ -107,6 +108,7 @@ export default function App() {
   return (
     <Ctx.Provider value={ctx}>
       <div className="main">
+        {DEMO && <DemoBar />}
         <header className="header">
           <button className="link-btn none" onClick={() => setSheet({ kind: 'profile' })} aria-label="Profil & pengaturan" style={{ position: 'relative' }}>
             <Avatar who={me.avatar} size={48} />

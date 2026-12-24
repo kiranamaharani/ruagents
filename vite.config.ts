@@ -2,10 +2,23 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+import { fileURLToPath } from 'node:url';
+
+const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
+export default defineConfig(({ mode }) => {
+  const demo = mode === 'demo';
+  return {
+  base: demo ? './' : '/',
+  resolve: {
+    alias: {
+      '@demo': r(demo ? './src/demo/index.tsx' : './src/demo/stub.tsx'),
+      ...(demo ? { '@supabase/supabase-js': r('./src/demo/fake-supabase.ts') } : {})
+    }
+  },
   plugins: [
     react(),
-    VitePWA({
+    !demo && VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
@@ -31,4 +44,5 @@ export default defineConfig({
       devOptions: { enabled: false }
     })
   ]
+  };
 });

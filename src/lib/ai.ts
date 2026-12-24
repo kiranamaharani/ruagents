@@ -1,3 +1,4 @@
+import { DEMO, demoAsk } from '@demo';
 import { sb } from './supabase';
 import { addDays, fmtShort, hm, relDay, today, wibHM, dayOfWeek } from './date';
 import { COLORS, isOverdue, scheduleLabel } from './derive';
@@ -39,6 +40,7 @@ export function buildContext(s: Store) {
 }
 
 export async function askAi(s: Store, text: string, history: HistoryItem[]): Promise<AiPlan> {
+  if (DEMO) return (await demoAsk(text, buildContext(s))) as unknown as AiPlan;
   const { data } = await sb.auth.getSession();
   const token = data.session?.access_token;
   let res: Response;
@@ -83,7 +85,7 @@ export function describe(s: Store, a: AiAction): Described {
       return { icon: 'edit', title: `Ubah ${b?.name || 'brand'}`, detail: ch.join(' · ') || 'tanpa perubahan', problem: !b ? 'Brand tidak ditemukan' : undefined };
     }
     case 'archive_brand':
-      return { icon: 'tag', title: `Lepas ${b?.name || 'brand'} dari board`, detail: 'Tugas baru berhenti dibuat. Riwayat & statistik tetap aman (bisa diaktifkan lagi).', problem: !b ? 'Brand tidak ditemukan' : b.status === 'archived' ? 'Sudah diarsip' : undefined };
+      return { icon: 'tag', title: `Lepas ${b?.name || 'brand'} dari board`, detail: 'Tugas yang belum beres ikut hilang dari board. Riwayat & statistik tetap aman (bisa diaktifkan lagi).', problem: !b ? 'Brand tidak ditemukan' : b.status === 'archived' ? 'Sudah diarsip' : undefined };
     case 'restore_brand':
       return { icon: 'tag', title: `Aktifkan lagi ${b?.name || 'brand'}`, detail: 'Tugas otomatis jalan lagi mulai hari ini.', problem: !b ? 'Brand tidak ditemukan' : b.status === 'active' ? 'Sudah aktif' : undefined };
     case 'delete_brand':

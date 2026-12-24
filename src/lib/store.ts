@@ -197,6 +197,11 @@ export function useStore(session: Session | null, onError: (msg: string) => void
       await sb.from('tasks').delete().eq('brand_id', id);
       setBrands((l) => remove(l, id));
       setTasks((l) => l.filter((t) => t.brand_id !== id));
+    } else if (status === 'archived') {
+      // lepas dari board: tugas yang belum beres ikut hilang, yang sudah beres tetap jadi riwayat
+      await sb.from('tasks').delete().eq('brand_id', id).neq('status', 'done');
+      setBrands((l) => l.map((x) => (x.id === id ? { ...x, status } : x)));
+      setTasks((l) => l.filter((t) => !(t.brand_id === id && t.status !== 'done')));
     } else {
       setBrands((l) => l.map((x) => (x.id === id ? { ...x, status } : x)));
       if (status === 'active') { await sb.rpc('generate_tasks'); await reload(); }
